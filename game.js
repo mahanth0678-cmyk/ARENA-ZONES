@@ -92,7 +92,10 @@
     fallingTimer: 3,
     fallingIndex: 0,
     lockedZone: null,
-    lockoutTimer: 7
+    lockoutTimer: 7,
+    level4Stage: "collect",
+    orbsCollected: 0,
+    level4FinalTimer: 25
   };
 
   const player = {
@@ -148,6 +151,17 @@
     { x: 760, y: 250, fallTime: 0, active: false },
     { x: 280, y: 480, fallTime: 0, active: false },
     { x: 680, y: 500, fallTime: 0, active: false }
+  ];
+
+  const energyOrbs = [
+    { x: 180, y: 180, active: true },
+    { x: 480, y: 180, active: true },
+    { x: 780, y: 180, active: true },
+    { x: 180, y: 320, active: true },
+    { x: 780, y: 320, active: true },
+    { x: 180, y: 520, active: true },
+    { x: 480, y: 520, active: true },
+    { x: 780, y: 520, active: true }
   ];
 
   function resizeCanvas() {
@@ -229,6 +243,10 @@
     state.fallingIndex = 0;
     state.lockedZone = null;
     state.lockoutTimer = 7;
+    state.level4Stage = "collect";
+    state.orbsCollected = 0;
+    state.level4FinalTimer = 25;
+    energyOrbs.forEach((orb) => { orb.active = true; });
     fallingObjects.forEach((object) => {
       object.active = false;
       object.fallTime = 0;
@@ -625,6 +643,28 @@
                 state.lockoutTimer = 7;
                 showToast(`${selected.name.toUpperCase()} ZONE TEMPORARILY LOCKED`);
               }
+
+              function updateLevel4Challenge(dt) {
+                if (state.level !== 4) return;
+                if (state.level4Stage === "collect") {
+                  energyOrbs.forEach((orb) => {
+                    if (orb.active && Math.hypot(player.x - orb.x, player.y - orb.y) < 34) {
+                      orb.active = false;
+                      state.orbsCollected += 1;
+                      state.score += 100;
+                      showToast(`ENERGY ORB · ${state.orbsCollected}/8`);
+                      if (state.orbsCollected >= 8) {
+                        state.level4Stage = "final";
+                        state.level4FinalTimer = 25;
+                        showToast("FINAL SURVIVAL · MIXED HAZARDS");
+                      }
+                    }
+                  });
+                } else if (state.level4Stage === "final") {
+                  state.level4FinalTimer = Math.max(0, state.level4FinalTimer - dt);
+                  if (state.level4FinalTimer <= 0) completeLevel();
+                }
+              }
             }
             fallingObjects.forEach((object) => {
               if (!object.active) return;
@@ -732,6 +772,7 @@
     updateRotatingHazards(dt);
     updateFallingObjects(dt);
     updateZoneLockouts(dt);
+    updateLevel4Challenge(dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -1009,6 +1050,22 @@
         ctx.restore();
       });
     }
+
+    function drawEnergyOrbs() {
+      if (state.level !== 4) return;
+      energyOrbs.forEach((orb) => {
+        if (!orb.active) return;
+        ctx.save();
+        ctx.translate(orb.x, orb.y);
+        ctx.fillStyle = "#ffb648";
+        ctx.shadowColor = "#ffb648";
+        ctx.shadowBlur = 22;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
     ctx.restore();
   }
 
@@ -1131,6 +1188,11 @@
         ? Math.min(90, state.nodesDestroyed / 3 * 90)
         : 90;
     }
+    if (state.level === 4) {
+      return state.level4Stage === "collect"
+        ? state.orbsCollected / 8 * 90
+        : 90;
+    }
     return 100;
   }
 
@@ -1185,6 +1247,7 @@
     drawZonePreview();
     drawRotatingHazards();
     drawFallingObjects();
+    drawEnergyOrbs();
     drawPlayer();
     drawHUD();
   }
