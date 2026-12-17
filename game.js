@@ -31,6 +31,11 @@
     visitedZones: new Set(),
     challengeStage: "visit",
     challengeTarget: { x: WIDTH / 2, y: HEIGHT / 2, radius: 30 },
+    jumpTimer: 0,
+    jumpCount: 0,
+    destroyedBlocks: 0,
+    finalAbilityIndex: 0,
+    finalSequence: ["speed", "shield", "jump", "energy"],
     shieldActive: 0,
     speedActive: 0,
     paused: false,
@@ -51,6 +56,12 @@
     vy: 0,
     ability: null
   };
+
+  const blocks = [
+    { x: 300, y: 300, size: 36, alive: true },
+    { x: 480, y: 180, size: 36, alive: true },
+    { x: 680, y: 460, size: 36, alive: true }
+  ];
 
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -79,12 +90,51 @@
       showToast("ENTER A ZONE TO ACTIVATE AN ABILITY");
       return;
     }
+    if (state.challengeStage === "final") {
+      const expected = state.finalSequence[state.finalAbilityIndex];
+      if (player.ability === expected) {
+        state.finalAbilityIndex += 1;
+        showToast(`FINAL COMBO · ${state.finalAbilityIndex}/4`);
+        if (state.finalAbilityIndex === state.finalSequence.length) completeLevel();
+      } else {
+        showToast(`FINAL COMBO · ACTIVATE ${expected.toUpperCase()}`);
+      }
+      return;
+    }
+
     if (player.ability === "shield") {
       state.shieldActive = 4;
       showToast("SHIELD ACTIVE · 4 SEC");
     } else if (player.ability === "speed") {
       state.speedActive = 5;
       showToast("SPEED BOOST · 5 SEC");
+    } else if (player.ability === "jump") {
+      if (state.jumpTimer > 0) return;
+      state.jumpTimer = 0.65;
+      state.jumpCount += 1;
+      showToast(`JUMP ${state.jumpCount}/3`);
+      if (state.challengeStage === "jump" && state.jumpCount >= 3) {
+        state.challengeStage = "destroy";
+        state.destroyedBlocks = 0;
+        blocks.forEach((block) => { block.alive = true; });
+        showToast("ENERGY TUTORIAL · DESTROY 3 BLOCKS");
+      }
+    } else if (player.ability === "energy") {
+      const block = blocks.find((item) =>
+        item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 82
+      );
+      if (!block) {
+        showToast("MOVE CLOSE TO A BLOCK");
+        return;
+      }
+      block.alive = false;
+      state.destroyedBlocks += 1;
+      showToast(`BLOCK DESTROYED · ${state.destroyedBlocks}/3`);
+      if (state.challengeStage === "destroy" && state.destroyedBlocks >= 3) {
+        state.challengeStage = "final";
+        state.finalAbilityIndex = 0;
+        showToast("FINAL CHALLENGE · USE ALL FOUR ABILITIES");
+      }
     } else {
       showToast(`${player.ability.toUpperCase()} ACTIVATED`);
     }
@@ -110,6 +160,11 @@
     state.visitedZones.clear();
     state.shieldActive = 0;
     state.speedActive = 0;
+    state.jumpTimer = 0;
+    state.jumpCount = 0;
+    state.destroyedBlocks = 0;
+    state.finalAbilityIndex = 0;
+    blocks.forEach((block) => { block.alive = true; });
     player.x = WIDTH / 2;
     player.y = HEIGHT / 2;
     hideScreen();
@@ -139,6 +194,7 @@
     }
     state.shieldActive = Math.max(0, state.shieldActive - dt);
     state.speedActive = Math.max(0, state.speedActive - dt);
+    state.jumpTimer = Math.max(0, state.jumpTimer - dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -199,6 +255,18 @@
         showToast("SPEED + SHIELD TUTORIAL COMPLETE");
       }
     }
+
+    if (state.challengeStage === "complete") {
+      state.challengeStage = "jump";
+      state.jumpCount = 0;
+      showToast("JUMP TUTORIAL · MAKE 3 JUMPS");
+    }
+  }
+
+  function completeLevel() {
+    state.screen = "complete";
+    state.paused = false;
+    showScreen("LEVEL 1 COMPLETE", "ZONE TRAINING CLEARED", "All four abilities are online. The next arena awaits.", "PLAY AGAIN");
   }
 
   function drawBackground() {
@@ -275,6 +343,22 @@
         ctx.fillText("HAZARD STRIP · SHIELD REQUIRED", WIDTH / 2, 326);
         ctx.restore();
       }
+
+      if (state.challengeStage === "destroy") {
+        blocks.forEach((block) => {
+          if (!block.alive) return;
+          ctx.save();
+          ctx.translate(block.x, block.y);
+          ctx.fillStyle = "#ffb648";
+          ctx.shadowColor = "#ffb648";
+          ctx.shadowBlur = 14;
+          ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = "#fff4d6";
+          ctx.strokeRect(-block.size / 2, -block.size / 2, block.size, block.size);
+          ctx.restore();
+        });
+      }
     }
     for (let y = 0; y <= HEIGHT; y += 40) {
       ctx.beginPath();
@@ -286,7 +370,17 @@
 
   function drawPlayer() {
     ctx.save();
-    ctx.translate(player.x, player.y);
+    const jumpOffset = state.jumpTimer > 0 ? Math.sin((0.65 - state.jumpTimer) / 0.65 * Math.PI) * 22 : 0;
+    ctx.translate(player.x, player.y - jumpOffset);
+    if (state.shieldActive > 0) {
+      ctx.strokeStyle = "#40ddff";
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = "#eef7ff";
     ctx.shadowColor = "#40ddff";
     ctx.shadowBlur = 18;
