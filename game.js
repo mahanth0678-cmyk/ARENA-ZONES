@@ -17,10 +17,18 @@
   const WIDTH = 960;
   const HEIGHT = 640;
   const keys = new Set();
+  const zones = [
+    { name: "Speed", ability: "speed", x: 92, y: 92, color: "#598cff", icon: "»" },
+    { name: "Shield", ability: "shield", x: WIDTH - 92, y: 92, color: "#40ddff", icon: "◆" },
+    { name: "Jump", ability: "jump", x: 92, y: HEIGHT - 92, color: "#42ef98", icon: "↑" },
+    { name: "Energy", ability: "energy", x: WIDTH - 92, y: HEIGHT - 92, color: "#ffb648", icon: "⚡" }
+  ];
 
   const state = {
     screen: "start",
     level: 1,
+    zone: null,
+    visitedZones: new Set(),
     paused: false,
     sound: true,
     lastTime: performance.now(),
@@ -36,7 +44,8 @@
     acceleration: 900,
     friction: 0.82,
     vx: 0,
-    vy: 0
+    vy: 0,
+    ability: null
   };
 
   function resizeCanvas() {
@@ -51,6 +60,22 @@
     toast.textContent = message;
     toast.classList.add("show");
     state.toastTimer = 1.8;
+  }
+
+  function enterZone(zone) {
+    if (!zone || state.zone === zone.ability) return;
+    state.zone = zone.ability;
+    player.ability = zone.ability;
+    state.visitedZones.add(zone.ability);
+    showToast(`${zone.name.toUpperCase()} ZONE · ${zone.ability.toUpperCase()} READY`);
+  }
+
+  function activateAbility() {
+    if (!player.ability) {
+      showToast("ENTER A ZONE TO ACTIVATE AN ABILITY");
+      return;
+    }
+    showToast(`${player.ability.toUpperCase()} ACTIVATED`);
   }
 
   function showScreen(eyebrow, title, text, buttonText) {
@@ -120,6 +145,13 @@
     player.y += player.vy * dt;
     player.x = Math.max(player.radius, Math.min(WIDTH - player.radius, player.x));
     player.y = Math.max(player.radius, Math.min(HEIGHT - player.radius, player.y));
+
+    const currentZone = zones.find((zone) => Math.hypot(player.x - zone.x, player.y - zone.y) < 72);
+    if (currentZone) enterZone(currentZone);
+    else if (state.zone) {
+      state.zone = null;
+      player.ability = null;
+    }
   }
 
   function drawBackground() {
@@ -136,6 +168,32 @@
       ctx.moveTo(x, 0);
       ctx.lineTo(x, HEIGHT);
       ctx.stroke();
+    }
+
+    function drawZones() {
+      zones.forEach((zone) => {
+        const active = state.zone === zone.ability;
+        ctx.save();
+        ctx.translate(zone.x, zone.y);
+        ctx.strokeStyle = zone.color;
+        ctx.fillStyle = `${zone.color}18`;
+        ctx.lineWidth = active ? 4 : 2;
+        ctx.shadowColor = zone.color;
+        ctx.shadowBlur = active ? 26 : 10;
+        ctx.beginPath();
+        ctx.arc(0, 0, active ? 64 : 58, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = zone.color;
+        ctx.font = "900 25px system-ui";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(zone.icon, 0, -7);
+        ctx.font = "800 11px system-ui";
+        ctx.fillText(zone.name.toUpperCase(), 0, 24);
+        ctx.restore();
+      });
     }
     for (let y = 0; y <= HEIGHT; y += 40) {
       ctx.beginPath();
@@ -165,6 +223,7 @@
   function render() {
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     drawBackground();
+    drawZones();
     drawPlayer();
   }
 
@@ -186,6 +245,7 @@
       event.preventDefault();
     }
     if (event.code === "KeyP" && !event.repeat) togglePause();
+    if (event.code === "Space" && !event.repeat) activateAbility();
     setKey(event.code, true);
   });
 
@@ -206,8 +266,10 @@
     soundButton.textContent = state.sound ? "♪" : "×";
     showToast(state.sound ? "SOUND ON" : "SOUND OFF");
   });
-  abilityButton.addEventListener("click", () => setKey("Space", true));
-  abilityButton.addEventListener("pointerup", () => setKey("Space", false));
+  abilityButton.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    activateAbility();
+  });
 
   document.querySelectorAll("[data-key]").forEach((button) => {
     const code = button.dataset.key;
