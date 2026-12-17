@@ -60,6 +60,9 @@
     finalSequence: ["speed", "shield", "jump", "energy"],
     shieldActive: 0,
     speedActive: 0,
+    shieldHeat: 0,
+    shieldOverheated: false,
+    shieldCoolTimer: 0,
     level2Stage: "dodge",
     dodgeCount: 0,
     dodgeTimer: 0,
@@ -168,6 +171,9 @@
     state.finalAbilityIndex = 0;
     state.shieldActive = 0;
     state.speedActive = 0;
+    state.shieldHeat = 0;
+    state.shieldOverheated = false;
+    state.shieldCoolTimer = 0;
     state.level2Stage = "dodge";
     state.dodgeCount = 0;
     state.dodgeTimer = 0;
@@ -267,6 +273,10 @@
     }
 
     if (player.ability === "shield") {
+      if (state.shieldOverheated) {
+        showToast("SHIELD OVERHEATED · LEAVE ZONE TO COOL");
+        return;
+      }
       if (!useEnergy(25)) return;
       state.shieldActive = 4;
       state.shieldCharge = Math.max(0, state.shieldCharge - 25);
@@ -471,6 +481,30 @@
         state.closedTimer = 7;
       }
 
+      function updateShieldOverheat(dt) {
+        if (state.shieldActive > 0) {
+          state.shieldHeat += dt;
+          if (state.shieldHeat >= 4) {
+            state.shieldActive = 0;
+            state.shieldOverheated = true;
+            state.shieldCharge = 0;
+            state.shieldCoolTimer = 0;
+            showToast("SHIELD OVERHEATED · LEAVE ZONE TO COOL");
+          }
+        }
+
+        if (state.shieldOverheated) {
+          if (state.zone !== "shield") state.shieldCoolTimer += dt;
+          else state.shieldCoolTimer = 0;
+          if (state.shieldCoolTimer >= 2) {
+            state.shieldOverheated = false;
+            state.shieldHeat = 0;
+            state.shieldCharge = 100;
+            showToast("SHIELD COOLED");
+          }
+        }
+      }
+
       function updateLaserGrid(dt) {
         if (state.level !== 3) return;
         state.laserWarningTimer -= dt;
@@ -520,6 +554,7 @@
     updateLevel2Challenge(dt);
     updateClosedAreas(dt);
     updateLaserGrid(dt);
+    updateShieldOverheat(dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -845,7 +880,7 @@
     panel(244, "TIME", `${Math.ceil(state.timeLeft)} SEC`, "#ffb648", 112);
     panel(364, "HEALTH", `${Math.ceil(state.health)}%`, "#ff4f64", 112);
     panel(484, "ENERGY", `${Math.ceil(state.energy)}%`, "#ffb648", 112);
-    panel(604, "SHIELD", `${Math.ceil(state.shieldCharge)}%`, "#40ddff", 112);
+    panel(604, "SHIELD", state.shieldOverheated ? "HOT" : `${Math.ceil(state.shieldCharge)}%`, "#40ddff", 112);
     panel(724, "ZONE", (state.zone || "NONE").toUpperCase(), "#42ef98", 112);
 
     ctx.save();
