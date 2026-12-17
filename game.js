@@ -109,7 +109,8 @@
     coreAttackActive: 0,
     coreCountered: false,
     coreStage: 1,
-    coreAttackSecondary: null
+    coreAttackSecondary: null,
+    audioContext: null
   };
 
   const player = {
@@ -186,6 +187,8 @@
     { x: 542, y: 280, w: 28, h: 82, health: 2, alive: true }
   ];
 
+  const particles = [];
+
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = WIDTH * dpr;
@@ -198,6 +201,44 @@
     toast.textContent = message;
     toast.classList.add("show");
     state.toastTimer = 1.8;
+  }
+
+  function playTone(frequency, duration = 0.08) {
+    if (!state.sound) return;
+    try {
+      if (!state.audioContext) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        state.audioContext = new AudioContext();
+      }
+      const oscillator = state.audioContext.createOscillator();
+      const gain = state.audioContext.createGain();
+      oscillator.frequency.value = frequency;
+      oscillator.type = "sine";
+      gain.gain.setValueAtTime(0.08, state.audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, state.audioContext.currentTime + duration);
+      oscillator.connect(gain);
+      gain.connect(state.audioContext.destination);
+      oscillator.start();
+      oscillator.stop(state.audioContext.currentTime + duration);
+    } catch (error) {
+      console.warn("Audio unavailable", error);
+    }
+  }
+
+  function spawnParticles(x, y, color, count = 12) {
+    for (let index = 0; index < count; index += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 40 + Math.random() * 90;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.5 + Math.random() * 0.4,
+        color
+      });
+    }
   }
 
   function showScreen(eyebrow, title, text, buttonText) {
@@ -358,6 +399,8 @@
     state.zone = zone.ability;
     player.ability = zone.ability;
     state.visitedZones.add(zone.ability);
+    spawnParticles(zone.x, zone.y, zone.color);
+    playTone(420 + zones.indexOf(zone) * 70);
     showToast(`${zone.name.toUpperCase()} ZONE · ${zone.ability.toUpperCase()} READY`);
   }
 
@@ -375,6 +418,7 @@
       showToast("ENTER A ZONE TO ACTIVATE AN ABILITY");
       return;
     }
+    playTone(620, 0.12);
 
     if (state.level === 1 && state.level1Stage === "final") {
       const expected = state.finalSequence[state.finalAbilityIndex];
@@ -511,6 +555,8 @@
     if (state.damageCooldown > 0 || state.shieldActive > 0) return;
     state.health = Math.max(0, state.health - amount);
     state.damageCooldown = 0.7;
+    spawnParticles(player.x, player.y, "#ff4f64", 8);
+    playTone(120, 0.16);
     showToast(`DAMAGE · ${amount}`);
     if (state.health <= 0) gameOver("ARENA DEPLETED");
   }
@@ -527,6 +573,7 @@
     state.unlockedLevel = Math.max(state.unlockedLevel, Math.min(5, state.level + 1));
     state.nextLevel = Math.min(5, state.level + 1);
     state.levelScores[state.level - 1] = state.score;
+    playTone(880, 0.35);
     try {
       localStorage.setItem("arenaZonesUnlocked", String(state.unlockedLevel));
     } catch (error) {
@@ -600,80 +647,80 @@
             state.level2Stage = "energy";
             showToast("ENERGY PHASE · DESTROY 5 TOUGH BLOCKS");
           }
-
-          function updateLevel3Challenge(dt) {
-            if (state.level !== 3) return;
-            if (state.level3Stage === "nodes" && state.nodesDestroyed >= 3) {
-              state.level3Stage = "final";
-              state.level3FinalTimer = 15;
-              showToast("FINAL CHALLENGE · SURVIVE THE GRID");
-            } else if (state.level3Stage === "final") {
-              state.level3FinalTimer = Math.max(0, state.level3FinalTimer - dt);
-              if (state.level3FinalTimer <= 0) completeLevel();
-            }
-
-            function updateCoreAttacks(dt) {
-              if (state.level !== 5 || state.level5Stage !== "core") return;
-              if (state.coreAttackMode === "waiting") {
-                state.coreAttackTimer -= dt;
-                if (state.coreAttackTimer <= 0) {
-                  const types = ["speed", "shield", "jump", "energy"];
-                  state.coreAttackType = types[state.coreAttackIndex % types.length];
-                  state.coreStage = core.health > 66 ? 1 : core.health > 33 ? 2 : 3;
-                  state.coreAttackSecondary = state.coreStage === 3
-                    ? types[(state.coreAttackIndex + 1) % types.length]
-                    : null;
-                  state.coreAttackIndex += 1;
-                  state.coreAttackMode = "warning";
-                  state.coreAttackWarning = state.coreStage === 1 ? 2 : state.coreStage === 2 ? 1.5 : 1;
-                  state.coreCountered = false;
-                  showToast(`CORE ATTACK · ${state.coreAttackType.toUpperCase()}`);
-                }
-
-                function updateLevel5Challenge(dt) {
-                  if (state.level !== 5) return;
-                  state.level5Countdown = Math.max(0, state.level5Countdown - dt);
-                  if (state.level5Stage === "core" && core.health <= 0) completeLevel();
-                }
-              } else if (state.coreAttackMode === "warning") {
-                state.coreAttackWarning -= dt;
-                if (state.coreAttackWarning <= 0) {
-                  state.coreAttackMode = "active";
-                  state.coreAttackActive = state.coreStage === 1 ? 2.2 : state.coreStage === 2 ? 2.6 : 3;
-                }
-              } else {
-                state.coreAttackActive -= dt;
-                const countered = state.coreAttackType === "speed"
-                  ? state.speedActive > 0
-                  : state.coreAttackType === "shield"
-                    ? state.shieldActive > 0
-                    : state.coreAttackType === "jump"
-                      ? state.jumpTimer > 0
-                      : state.coreCountered;
-                const secondaryCountered = state.coreAttackSecondary
-                  ? state.coreAttackSecondary === "speed"
-                    ? state.speedActive > 0
-                    : state.coreAttackSecondary === "shield"
-                      ? state.shieldActive > 0
-                      : state.coreAttackSecondary === "jump"
-                        ? state.jumpTimer > 0
-                        : state.coreCountered
-                  : true;
-                if (!countered || !secondaryCountered) takeDamage(state.coreStage === 3 ? 22 : 16);
-                if (state.coreAttackActive <= 0) {
-                  state.coreAttackMode = "waiting";
-                  state.coreAttackTimer = state.coreStage === 1 ? 5 : state.coreStage === 2 ? 3.5 : 2.5;
-                  state.coreCountered = false;
-                }
-              }
-            }
-          }
         }
       }
     } else if (state.level2Stage === "final") {
       state.level2FinalTimer = Math.max(0, state.level2FinalTimer - dt);
       if (state.level2FinalTimer <= 0) completeLevel();
     }
+  }
+
+  function updateLevel3Challenge(dt) {
+    if (state.level !== 3) return;
+    if (state.level3Stage === "nodes" && state.nodesDestroyed >= 3) {
+      state.level3Stage = "final";
+      state.level3FinalTimer = 15;
+      showToast("FINAL CHALLENGE · SURVIVE THE GRID");
+    } else if (state.level3Stage === "final") {
+      state.level3FinalTimer = Math.max(0, state.level3FinalTimer - dt);
+      if (state.level3FinalTimer <= 0) completeLevel();
+    }
+  }
+
+  function updateCoreAttacks(dt) {
+    if (state.level !== 5 || state.level5Stage !== "core") return;
+    if (state.coreAttackMode === "waiting") {
+      state.coreAttackTimer -= dt;
+      if (state.coreAttackTimer <= 0) {
+        const types = ["speed", "shield", "jump", "energy"];
+        state.coreAttackType = types[state.coreAttackIndex % types.length];
+        state.coreStage = core.health > 66 ? 1 : core.health > 33 ? 2 : 3;
+        state.coreAttackSecondary = state.coreStage === 3
+          ? types[(state.coreAttackIndex + 1) % types.length]
+          : null;
+        state.coreAttackIndex += 1;
+        state.coreAttackMode = "warning";
+        state.coreAttackWarning = state.coreStage === 1 ? 2 : state.coreStage === 2 ? 1.5 : 1;
+        state.coreCountered = false;
+        showToast(`CORE ATTACK · ${state.coreAttackType.toUpperCase()}`);
+      }
+    } else if (state.coreAttackMode === "warning") {
+      state.coreAttackWarning -= dt;
+      if (state.coreAttackWarning <= 0) {
+        state.coreAttackMode = "active";
+        state.coreAttackActive = state.coreStage === 1 ? 2.2 : state.coreStage === 2 ? 2.6 : 3;
+      }
+    } else {
+      state.coreAttackActive -= dt;
+      const countered = state.coreAttackType === "speed"
+        ? state.speedActive > 0
+        : state.coreAttackType === "shield"
+          ? state.shieldActive > 0
+          : state.coreAttackType === "jump"
+            ? state.jumpTimer > 0
+            : state.coreCountered;
+      const secondaryCountered = state.coreAttackSecondary
+        ? state.coreAttackSecondary === "speed"
+          ? state.speedActive > 0
+          : state.coreAttackSecondary === "shield"
+            ? state.shieldActive > 0
+            : state.coreAttackSecondary === "jump"
+              ? state.jumpTimer > 0
+              : state.coreCountered
+        : true;
+      if (!countered || !secondaryCountered) takeDamage(state.coreStage === 3 ? 22 : 16);
+      if (state.coreAttackActive <= 0) {
+        state.coreAttackMode = "waiting";
+        state.coreAttackTimer = state.coreStage === 1 ? 5 : state.coreStage === 2 ? 3.5 : 2.5;
+        state.coreCountered = false;
+      }
+    }
+  }
+
+  function updateLevel5Challenge(dt) {
+    if (state.level !== 5) return;
+    state.level5Countdown = Math.max(0, state.level5Countdown - dt);
+    if (state.level5Stage === "core" && core.health <= 0) completeLevel();
   }
 
   function updateHazardWaves(dt) {
@@ -723,157 +770,6 @@
         state.closedActive = false;
         state.closedTimer = 7;
       }
-
-      function updateZoneSwaps(dt) {
-        if (state.level !== 4) return;
-        state.zoneSwapTimer -= dt;
-        if (state.zoneSwapTimer <= 3 && !state.zoneSwapPreview) {
-          state.zoneSwapPreview = true;
-          const corners = [
-            { x: 92, y: 92 },
-            { x: WIDTH - 92, y: 92 },
-            { x: WIDTH - 92, y: HEIGHT - 92 },
-            { x: 92, y: HEIGHT - 92 }
-          ];
-          const offset = (state.zoneSwapIndex + 1) % corners.length;
-          state.zonePreviewPositions = zones.map((zone, index) => ({
-            x: corners[(index + offset) % corners.length].x,
-            y: corners[(index + offset) % corners.length].y,
-            color: zone.color
-          }));
-          showToast("ZONE SWAP IN 3 SEC");
-        }
-
-        function updateRotatingHazards(dt) {
-          if (state.level !== 4) return;
-          state.rotatingPhase += dt * 1.2;
-          const radius = 190;
-          for (let index = 0; index < 3; index += 1) {
-            const angle = state.rotatingPhase + index * Math.PI * 2 / 3;
-            const x = WIDTH / 2 + Math.cos(angle) * radius;
-            const y = HEIGHT / 2 + Math.sin(angle) * radius;
-            if (Math.hypot(player.x - x, player.y - y) < player.radius + 28) takeDamage(12);
-          }
-
-          function updateFallingObjects(dt) {
-            if (state.level !== 4) return;
-            state.fallingTimer -= dt;
-            if (state.fallingTimer <= 0) {
-              const object = fallingObjects[state.fallingIndex % fallingObjects.length];
-              object.active = true;
-              object.fallTime = 0;
-              state.fallingIndex += 1;
-              state.fallingTimer = 4;
-              showToast("OBJECT INCOMING · WATCH THE SHADOW");
-            }
-
-            function updateZoneLockouts(dt) {
-              if (state.level !== 4) return;
-              state.lockoutTimer -= dt;
-              if (state.lockoutTimer <= 0) {
-                const fallingActive = fallingObjects.some((object) => object.active);
-                const neededAbility = fallingActive ? "jump" : "shield";
-                const candidates = zones.filter((zone) => zone.ability !== neededAbility);
-                const selected = candidates[Math.floor(state.elapsed / 5) % candidates.length];
-                state.lockedZone = selected.ability;
-                state.lockoutTimer = 7;
-                showToast(`${selected.name.toUpperCase()} ZONE TEMPORARILY LOCKED`);
-              }
-
-              function updateLevel4Challenge(dt) {
-                if (state.level !== 4) return;
-                if (state.level4Stage === "collect") {
-                  energyOrbs.forEach((orb) => {
-                    if (orb.active && Math.hypot(player.x - orb.x, player.y - orb.y) < 34) {
-                      orb.active = false;
-                      state.orbsCollected += 1;
-                      state.score += 100;
-                      showToast(`ENERGY ORB · ${state.orbsCollected}/8`);
-                      if (state.orbsCollected >= 8) {
-                        state.level4Stage = "final";
-                        state.level4FinalTimer = 25;
-                        showToast("FINAL SURVIVAL · MIXED HAZARDS");
-                      }
-                    }
-                  });
-                } else if (state.level4Stage === "final") {
-                  state.level4FinalTimer = Math.max(0, state.level4FinalTimer - dt);
-                  if (state.level4FinalTimer <= 0) completeLevel();
-                }
-              }
-            }
-            fallingObjects.forEach((object) => {
-              if (!object.active) return;
-              object.fallTime += dt;
-              if (object.fallTime >= 1.5) {
-                if (Math.hypot(player.x - object.x, player.y - object.y) < 48) takeDamage(18);
-                object.active = false;
-              }
-            });
-          }
-        }
-        if (state.zoneSwapTimer <= 0) {
-          state.zoneSwapIndex += 1;
-          zones.forEach((zone, index) => {
-            const preview = state.zonePreviewPositions[index];
-            if (preview) {
-              zone.x = preview.x;
-              zone.y = preview.y;
-            }
-          });
-          state.zoneSwapPreview = false;
-          state.zonePreviewPositions = [];
-          state.zoneSwapTimer = 12;
-          showToast("ZONES SWAPPED");
-        }
-      }
-
-      function updateShieldOverheat(dt) {
-        if (state.shieldActive > 0) {
-          state.shieldHeat += dt;
-          if (state.shieldHeat >= 4) {
-            state.shieldActive = 0;
-            state.shieldOverheated = true;
-            state.shieldCharge = 0;
-            state.shieldCoolTimer = 0;
-            showToast("SHIELD OVERHEATED · LEAVE ZONE TO COOL");
-          }
-        }
-
-        if (state.shieldOverheated) {
-          if (state.zone !== "shield") state.shieldCoolTimer += dt;
-          else state.shieldCoolTimer = 0;
-          if (state.shieldCoolTimer >= 2) {
-            state.shieldOverheated = false;
-            state.shieldHeat = 0;
-            state.shieldCharge = 100;
-            showToast("SHIELD COOLED");
-          }
-        }
-      }
-
-      function updateLaserGrid(dt) {
-        if (state.level !== 3) return;
-        state.laserWarningTimer -= dt;
-        state.laserPhase += dt;
-        if (state.laserWarningTimer <= 0) {
-          state.laserWarning = !state.laserWarning;
-          state.laserActive = !state.laserWarning;
-          state.laserWarningTimer = state.laserWarning ? 1.8 : 1.1;
-        }
-        if (state.laserActive && state.zone !== "shield" && state.shieldActive <= 0) {
-          lasers.forEach((laser) => {
-            if (laser.disabled) return;
-            const sweep = Math.sin(state.laserPhase * 1.7 + laser.phase) * 90;
-            const nearBeam = laser.orientation === "vertical"
-              ? Math.abs(player.x - (laser.x + sweep)) < 18 &&
-                Math.abs(player.y - laser.y) < laser.length / 2
-              : Math.abs(player.y - (laser.y + sweep)) < 18 &&
-                Math.abs(player.x - laser.x) < laser.length / 2;
-            if (nearBeam) takeDamage(16);
-          });
-        }
-      }
     } else {
       state.closedTimer -= dt;
       if (state.closedTimer <= 0) {
@@ -881,6 +777,156 @@
         state.closedDuration = 3;
         showToast("AREAS TEMPORARILY CLOSED");
       }
+    }
+  }
+
+  function updateZoneSwaps(dt) {
+      if (state.level !== 4) return;
+      state.zoneSwapTimer -= dt;
+      if (state.zoneSwapTimer <= 3 && !state.zoneSwapPreview) {
+        state.zoneSwapPreview = true;
+        const corners = [
+          { x: 92, y: 92 },
+          { x: WIDTH - 92, y: 92 },
+          { x: WIDTH - 92, y: HEIGHT - 92 },
+          { x: 92, y: HEIGHT - 92 }
+        ];
+        const offset = (state.zoneSwapIndex + 1) % corners.length;
+        state.zonePreviewPositions = zones.map((zone, index) => ({
+          x: corners[(index + offset) % corners.length].x,
+          y: corners[(index + offset) % corners.length].y,
+          color: zone.color
+        }));
+        showToast("ZONE SWAP IN 3 SEC");
+  }
+      if (state.zoneSwapTimer <= 0) {
+        state.zoneSwapIndex += 1;
+        zones.forEach((zone, index) => {
+          const preview = state.zonePreviewPositions[index];
+          if (preview) {
+            zone.x = preview.x;
+            zone.y = preview.y;
+          }
+        });
+        state.zoneSwapPreview = false;
+        state.zonePreviewPositions = [];
+        state.zoneSwapTimer = 12;
+        showToast("ZONES SWAPPED");
+      }
+    }
+
+  function updateRotatingHazards(dt) {
+      if (state.level !== 4) return;
+      state.rotatingPhase += dt * 1.2;
+      const radius = 190;
+      for (let index = 0; index < 3; index += 1) {
+        const angle = state.rotatingPhase + index * Math.PI * 2 / 3;
+        const x = WIDTH / 2 + Math.cos(angle) * radius;
+        const y = HEIGHT / 2 + Math.sin(angle) * radius;
+        if (Math.hypot(player.x - x, player.y - y) < player.radius + 28) takeDamage(12);
+  }
+    }
+
+  function updateFallingObjects(dt) {
+      if (state.level !== 4) return;
+      state.fallingTimer -= dt;
+      if (state.fallingTimer <= 0) {
+        const object = fallingObjects[state.fallingIndex % fallingObjects.length];
+        object.active = true;
+        object.fallTime = 0;
+        state.fallingIndex += 1;
+        state.fallingTimer = 4;
+        showToast("OBJECT INCOMING · WATCH THE SHADOW");
+  }
+      fallingObjects.forEach((object) => {
+        if (!object.active) return;
+        object.fallTime += dt;
+        if (object.fallTime >= 1.5) {
+          if (Math.hypot(player.x - object.x, player.y - object.y) < 48) takeDamage(18);
+          object.active = false;
+        }
+      });
+    }
+
+  function updateZoneLockouts(dt) {
+      if (state.level !== 4) return;
+      state.lockoutTimer -= dt;
+      if (state.lockoutTimer <= 0) {
+        const fallingActive = fallingObjects.some((object) => object.active);
+        const neededAbility = fallingActive ? "jump" : "shield";
+        const candidates = zones.filter((zone) => zone.ability !== neededAbility);
+        const selected = candidates[Math.floor(state.elapsed / 5) % candidates.length];
+        state.lockedZone = selected.ability;
+        state.lockoutTimer = 7;
+        showToast(`${selected.name.toUpperCase()} ZONE TEMPORARILY LOCKED`);
+  }
+    }
+
+  function updateLevel4Challenge(dt) {
+      if (state.level !== 4) return;
+      if (state.level4Stage === "collect") {
+        energyOrbs.forEach((orb) => {
+          if (orb.active && Math.hypot(player.x - orb.x, player.y - orb.y) < 34) {
+            orb.active = false;
+            state.orbsCollected += 1;
+            state.score += 100;
+            showToast(`ENERGY ORB · ${state.orbsCollected}/8`);
+            if (state.orbsCollected >= 8) {
+              state.level4Stage = "final";
+              state.level4FinalTimer = 25;
+              showToast("FINAL SURVIVAL · MIXED HAZARDS");
+  }
+          }
+        });
+      } else if (state.level4Stage === "final") {
+        state.level4FinalTimer = Math.max(0, state.level4FinalTimer - dt);
+        if (state.level4FinalTimer <= 0) completeLevel();
+      }
+    }
+
+  function updateShieldOverheat(dt) {
+      if (state.shieldActive > 0) {
+        state.shieldHeat += dt;
+        if (state.shieldHeat >= 4) {
+          state.shieldActive = 0;
+          state.shieldOverheated = true;
+          state.shieldCharge = 0;
+          state.shieldCoolTimer = 0;
+          showToast("SHIELD OVERHEATED · LEAVE ZONE TO COOL");
+  }
+      }
+      if (state.shieldOverheated) {
+        if (state.zone !== "shield") state.shieldCoolTimer += dt;
+        else state.shieldCoolTimer = 0;
+        if (state.shieldCoolTimer >= 2) {
+          state.shieldOverheated = false;
+          state.shieldHeat = 0;
+          state.shieldCharge = 100;
+          showToast("SHIELD COOLED");
+        }
+      }
+    }
+
+  function updateLaserGrid(dt) {
+      if (state.level !== 3) return;
+      state.laserWarningTimer -= dt;
+      state.laserPhase += dt;
+      if (state.laserWarningTimer <= 0) {
+        state.laserWarning = !state.laserWarning;
+        state.laserActive = !state.laserWarning;
+        state.laserWarningTimer = state.laserWarning ? 1.8 : 1.1;
+      }
+      if (state.laserActive && state.zone !== "shield" && state.shieldActive <= 0) {
+        lasers.forEach((laser) => {
+          if (laser.disabled) return;
+          const sweep = Math.sin(state.laserPhase * 1.7 + laser.phase) * 90;
+          const nearBeam = laser.orientation === "vertical"
+            ? Math.abs(player.x - (laser.x + sweep)) < 18 &&
+              Math.abs(player.y - laser.y) < laser.length / 2
+            : Math.abs(player.y - (laser.y + sweep)) < 18 &&
+              Math.abs(player.x - laser.x) < laser.length / 2;
+          if (nearBeam) takeDamage(16);
+        });
     }
   }
 
@@ -894,6 +940,16 @@
     state.speedActive = Math.max(0, state.speedActive - dt);
     state.damageCooldown = Math.max(0, state.damageCooldown - dt);
     state.jumpTimer = Math.max(0, state.jumpTimer - dt);
+    particles.forEach((particle) => {
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+      particle.vx *= Math.pow(0.92, dt * 60);
+      particle.vy *= Math.pow(0.92, dt * 60);
+      particle.life -= dt;
+    });
+    for (let index = particles.length - 1; index >= 0; index -= 1) {
+      if (particles[index].life <= 0) particles.splice(index, 1);
+    }
     state.timeLeft = Math.max(0, state.timeLeft - dt);
     if (state.timeLeft <= 0 && state.screen === "playing") gameOver("TIME EXPIRED");
 
@@ -1169,8 +1225,10 @@
       ctx.arc(x, y, 28, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  }
 
-    function drawFallingObjects() {
+  function drawFallingObjects() {
       if (state.level !== 4) return;
       fallingObjects.forEach((object) => {
         if (!object.active) return;
@@ -1187,9 +1245,9 @@
         ctx.fillRect(-20, -20, 40, 40);
         ctx.restore();
       });
-    }
+  }
 
-    function drawEnergyOrbs() {
+  function drawEnergyOrbs() {
       if (state.level !== 4) return;
       energyOrbs.forEach((orb) => {
         if (!orb.active) return;
@@ -1203,9 +1261,9 @@
         ctx.fill();
         ctx.restore();
       });
-    }
+  }
 
-    function drawCore() {
+  function drawCore() {
       if (state.level !== 5) return;
       ctx.save();
       ctx.translate(core.x, core.y);
@@ -1230,9 +1288,9 @@
         ctx.fillRect(barrier.x, barrier.y, barrier.w, barrier.h);
         ctx.restore();
       });
-    }
+  }
 
-    function drawCoreAttacks() {
+  function drawCoreAttacks() {
       if (state.level !== 5 || state.coreAttackMode === "waiting") return;
       ctx.save();
       ctx.strokeStyle = state.coreAttackMode === "warning" ? "#ffb648" : "#ff4f64";
@@ -1269,7 +1327,17 @@
       }
       ctx.restore();
     }
-    ctx.restore();
+
+  function drawParticles() {
+    particles.forEach((particle) => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, particle.life * 2);
+      ctx.fillStyle = particle.color;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
   }
 
   function drawLaserGrid() {
@@ -1295,25 +1363,6 @@
         ctx.moveTo(-laser.length / 2, 0);
         ctx.lineTo(laser.length / 2, 0);
       }
-
-      function drawPowerNodes() {
-        if (state.level !== 3) return;
-        powerNodes.forEach((node) => {
-          if (!node.alive) return;
-          ctx.save();
-          ctx.translate(node.x, node.y);
-          ctx.fillStyle = "#ffb648";
-          ctx.shadowColor = "#ffb648";
-          ctx.shadowBlur = 16;
-          ctx.fillRect(-node.size / 2, -node.size / 2, node.size, node.size);
-          ctx.fillStyle = "#07111f";
-          ctx.font = "900 17px system-ui";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(String(node.health), 0, 0);
-          ctx.restore();
-        });
-      }
       ctx.stroke();
       if (state.laserActive) {
         const sweep = Math.sin(state.laserPhase * 1.7 + laser.phase) * 90;
@@ -1333,6 +1382,25 @@
         }
         ctx.stroke();
       }
+      ctx.restore();
+    });
+  }
+
+  function drawPowerNodes() {
+    if (state.level !== 3) return;
+    powerNodes.forEach((node) => {
+      if (!node.alive) return;
+      ctx.save();
+      ctx.translate(node.x, node.y);
+      ctx.fillStyle = "#ffb648";
+      ctx.shadowColor = "#ffb648";
+      ctx.shadowBlur = 16;
+      ctx.fillRect(-node.size / 2, -node.size / 2, node.size, node.size);
+      ctx.fillStyle = "#07111f";
+      ctx.font = "900 17px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(node.health), 0, 0);
       ctx.restore();
     });
   }
@@ -1458,6 +1526,7 @@
     drawEnergyOrbs();
     drawCore();
     drawCoreAttacks();
+    drawParticles();
     drawPlayer();
     drawHUD();
   }
@@ -1497,6 +1566,7 @@
   soundButton.addEventListener("click", () => {
     state.sound = !state.sound;
     soundButton.textContent = state.sound ? "♪" : "×";
+    playTone(520);
     showToast(state.sound ? "SOUND ON" : "SOUND OFF");
   });
   abilityButton.addEventListener("pointerdown", (event) => {
