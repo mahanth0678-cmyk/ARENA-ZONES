@@ -42,6 +42,11 @@
     waveTimer: 8,
     waveWarning: 0,
     waveActive: 0,
+    level2Stage: "dodge",
+    dodgeCount: 0,
+    dodgeTimer: 0,
+    dodgeHit: false,
+    toughDestroyed: 0,
     challengeTarget: { x: WIDTH / 2, y: HEIGHT / 2, radius: 30 },
     jumpTimer: 0,
     jumpCount: 0,
@@ -79,6 +84,14 @@
     { axis: "x", base: 180, position: 180, range: 150, speed: 1.4, y: 170, size: 38, phase: 0 },
     { axis: "y", base: 470, position: 470, range: 130, speed: 1.1, x: 720, size: 38, phase: Math.PI / 2 },
     { axis: "x", base: 540, position: 540, range: 110, speed: 1.7, y: 520, size: 34, phase: Math.PI }
+  ];
+
+  const toughBlocks = [
+    { x: 250, y: 250, size: 42, health: 2, alive: true },
+    { x: 380, y: 430, size: 42, health: 2, alive: true },
+    { x: 560, y: 200, size: 42, health: 2, alive: true },
+    { x: 690, y: 390, size: 42, health: 2, alive: true },
+    { x: 820, y: 250, size: 42, health: 2, alive: true }
   ];
 
   function resizeCanvas() {
@@ -143,9 +156,13 @@
       }
     } else if (player.ability === "energy") {
       if (!useEnergy(25)) return;
-      const block = blocks.find((item) =>
-        item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 82
-      );
+      const block = state.level === 2 && state.level2Stage === "energy"
+        ? toughBlocks.find((item) =>
+          item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 88
+        )
+        : blocks.find((item) =>
+          item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 82
+        );
       if (!block) {
         showToast("MOVE CLOSE TO A BLOCK");
         return;
@@ -159,9 +176,24 @@
         state.energy -= amount;
         return true;
       }
-      block.alive = false;
-      state.destroyedBlocks += 1;
-      showToast(`BLOCK DESTROYED · ${state.destroyedBlocks}/3`);
+      if (state.level === 2 && state.level2Stage === "energy") {
+        block.health -= 1;
+        if (block.health <= 0) {
+          block.alive = false;
+          state.toughDestroyed += 1;
+          showToast(`TOUGH BLOCK DESTROYED · ${state.toughDestroyed}/5`);
+          if (state.toughDestroyed >= 5) {
+            state.level2Stage = "complete";
+            showToast("LEVEL 2 ENERGY PHASE COMPLETE");
+          }
+        } else {
+          showToast("TOUGH BLOCK DAMAGED · HIT AGAIN");
+        }
+      } else {
+        block.alive = false;
+        state.destroyedBlocks += 1;
+        showToast(`BLOCK DESTROYED · ${state.destroyedBlocks}/3`);
+      }
       if (state.challengeStage === "destroy" && state.destroyedBlocks >= 3) {
         state.challengeStage = "final";
         state.finalAbilityIndex = 0;
@@ -238,6 +270,7 @@
 
     updateMovingBlocks(dt);
     updateHazardWaves(dt);
+    updateLevel2Challenge(dt);
     state.jumpTimer = Math.max(0, state.jumpTimer - dt);
     if (state.screen !== "playing" || state.paused) return;
 
@@ -268,7 +301,32 @@
         const x = block.axis === "x" ? block.position : block.x;
         const y = block.axis === "y" ? block.position : block.y;
         if (Math.hypot(player.x - x, player.y - y) < player.radius + block.size / 2) {
+          state.dodgeHit = true;
           takeDamage(10);
+        }
+
+        function updateLevel2Challenge(dt) {
+          if (state.level !== 2 || state.level2Stage !== "dodge") return;
+          if (state.dodgeHit) {
+            state.dodgeHit = false;
+            state.dodgeTimer = 0;
+            return;
+          }
+          state.dodgeTimer += dt;
+          if (state.dodgeTimer >= 2) {
+            state.dodgeTimer = 0;
+            state.dodgeCount += 1;
+            showToast(`DODGE ${state.dodgeCount}/5`);
+            if (state.dodgeCount >= 5) {
+              state.level2Stage = "energy";
+              state.toughDestroyed = 0;
+              toughBlocks.forEach((block) => {
+                block.alive = true;
+                block.health = 2;
+              });
+              showToast("ENERGY PHASE · DESTROY 5 TOUGH BLOCKS");
+            }
+          }
         }
 
         function updateHazardWaves(dt) {
@@ -451,6 +509,25 @@
         });
       }
 
+      function drawToughBlocks() {
+        if (state.level !== 2 || state.level2Stage !== "energy") return;
+        toughBlocks.forEach((block) => {
+          if (!block.alive) return;
+          ctx.save();
+          ctx.translate(block.x, block.y);
+          ctx.fillStyle = block.health === 2 ? "#ffb648" : "#ff4f64";
+          ctx.shadowColor = ctx.fillStyle;
+          ctx.shadowBlur = 14;
+          ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
+          ctx.fillStyle = "#07111f";
+          ctx.font = "900 17px system-ui";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(block.health), 0, 0);
+          ctx.restore();
+        });
+      }
+
       function drawHazardWave() {
         if (state.level !== 2 || state.waveMode === "waiting" || state.waveIndex >= 3) return;
         const warning = state.waveMode === "warning";
@@ -597,6 +674,7 @@
     drawZones();
     drawChallenge();
     drawMovingBlocks();
+    drawToughBlocks();
     drawHazardWave();
     drawPlayer();
     drawHUD();
