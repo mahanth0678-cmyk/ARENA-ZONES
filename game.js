@@ -98,7 +98,14 @@
     level4FinalTimer: 25,
     level5Stage: "barriers",
     barriersDestroyed: 0,
-    coreHealth: 100
+    coreHealth: 100,
+    coreAttackIndex: 0,
+    coreAttackType: "speed",
+    coreAttackMode: "waiting",
+    coreAttackTimer: 6,
+    coreAttackWarning: 0,
+    coreAttackActive: 0,
+    coreCountered: false
   };
 
   const player = {
@@ -260,6 +267,13 @@
     state.level5Stage = "barriers";
     state.barriersDestroyed = 0;
     state.coreHealth = 100;
+    state.coreAttackIndex = 0;
+    state.coreAttackType = "speed";
+    state.coreAttackMode = "waiting";
+    state.coreAttackTimer = 6;
+    state.coreAttackWarning = 0;
+    state.coreAttackActive = 0;
+    state.coreCountered = false;
     core.health = 100;
     coreBarriers.forEach((barrier) => {
       barrier.alive = true;
@@ -394,6 +408,14 @@
     } else if (player.ability === "energy") {
       if (!useEnergy(25)) return;
       if (state.level === 5) {
+        if (state.level5Stage === "core" && state.coreAttackType === "energy" &&
+          Math.hypot(player.x - core.x, player.y - core.y) < 130) {
+          state.coreCountered = true;
+          core.health = Math.max(0, core.health - 10);
+          state.coreHealth = core.health;
+          showToast("CORE OVERLOAD COUNTERED");
+          return;
+        }
         const barrier = coreBarriers.find((item) =>
           item.alive &&
           player.x > item.x - 60 &&
@@ -575,6 +597,43 @@
             } else if (state.level3Stage === "final") {
               state.level3FinalTimer = Math.max(0, state.level3FinalTimer - dt);
               if (state.level3FinalTimer <= 0) completeLevel();
+            }
+
+            function updateCoreAttacks(dt) {
+              if (state.level !== 5 || state.level5Stage !== "core") return;
+              if (state.coreAttackMode === "waiting") {
+                state.coreAttackTimer -= dt;
+                if (state.coreAttackTimer <= 0) {
+                  const types = ["speed", "shield", "jump", "energy"];
+                  state.coreAttackType = types[state.coreAttackIndex % types.length];
+                  state.coreAttackIndex += 1;
+                  state.coreAttackMode = "warning";
+                  state.coreAttackWarning = 2;
+                  state.coreCountered = false;
+                  showToast(`CORE ATTACK · ${state.coreAttackType.toUpperCase()}`);
+                }
+              } else if (state.coreAttackMode === "warning") {
+                state.coreAttackWarning -= dt;
+                if (state.coreAttackWarning <= 0) {
+                  state.coreAttackMode = "active";
+                  state.coreAttackActive = 2.2;
+                }
+              } else {
+                state.coreAttackActive -= dt;
+                const countered = state.coreAttackType === "speed"
+                  ? state.speedActive > 0
+                  : state.coreAttackType === "shield"
+                    ? state.shieldActive > 0
+                    : state.coreAttackType === "jump"
+                      ? state.jumpTimer > 0
+                      : state.coreCountered;
+                if (!countered) takeDamage(16);
+                if (state.coreAttackActive <= 0) {
+                  state.coreAttackMode = "waiting";
+                  state.coreAttackTimer = 5;
+                  state.coreCountered = false;
+                }
+              }
             }
           }
         }
@@ -810,6 +869,7 @@
     updateHazardWaves(dt);
     updateLevel2Challenge(dt);
     updateLevel3Challenge(dt);
+    updateCoreAttacks(dt);
     updateClosedAreas(dt);
     updateLaserGrid(dt);
     updateShieldOverheat(dt);
@@ -1138,6 +1198,38 @@
         ctx.restore();
       });
     }
+
+    function drawCoreAttacks() {
+      if (state.level !== 5 || state.coreAttackMode === "waiting") return;
+      ctx.save();
+      ctx.strokeStyle = state.coreAttackMode === "warning" ? "#ffb648" : "#ff4f64";
+      ctx.fillStyle = "#ff4f6422";
+      ctx.lineWidth = state.coreAttackMode === "warning" ? 3 : 7;
+      ctx.setLineDash(state.coreAttackMode === "warning" ? [12, 10] : []);
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 20;
+      if (state.coreAttackType === "speed") {
+        ctx.beginPath();
+        ctx.arc(core.x, core.y, 170, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (state.coreAttackType === "shield") {
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        ctx.strokeRect(0, 0, WIDTH, HEIGHT);
+      } else if (state.coreAttackType === "jump") {
+        for (let x = 100; x < WIDTH; x += 100) {
+          ctx.beginPath();
+          ctx.moveTo(x, HEIGHT);
+          ctx.lineTo(x + 40, HEIGHT - 110);
+          ctx.lineTo(x + 80, HEIGHT);
+          ctx.stroke();
+        }
+      } else {
+        ctx.beginPath();
+        ctx.arc(core.x, core.y, 120, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -1326,6 +1418,7 @@
     drawFallingObjects();
     drawEnergyOrbs();
     drawCore();
+    drawCoreAttacks();
     drawPlayer();
     drawHUD();
   }
