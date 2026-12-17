@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07111f">
+  <title>Arena Zones</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="game-shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">NEON TRAINING NETWORK</p>
+        <h1>ARENA ZONES</h1>
+      </div>
+      <div class="top-actions">
+        <button id="pauseButton" class="icon-button" type="button" aria-label="Pause game">Ⅱ</button>
+        <button id="restartButton" class="icon-button" type="button" aria-label="Restart level">↻</button>
+        <button id="soundButton" class="icon-button" type="button" aria-label="Toggle sound">♪</button>
+      </div>
+    </header>
+
+    <section class="game-frame" aria-label="Arena Zones game">
+      <canvas id="gameCanvas" width="960" height="640" aria-label="Arena game canvas"></canvas>
+      <div id="screenOverlay" class="screen-overlay">
+        <div class="screen-card">
+          <p id="overlayEyebrow" class="eyebrow">LEVEL 1 · 90 SEC</p>
+          <h2 id="overlayTitle">ZONE TRAINING</h2>
+          <p id="overlayText">Visit every ability zone, complete its tutorial, and prove you can combine every power.</p>
+          <button id="startButton" class="primary-button" type="button">ENTER ARENA</button>
+        </div>
+      </div>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="touch-controls" aria-label="Touch controls">
+      <div class="d-pad">
+        <button type="button" data-key="ArrowUp" aria-label="Move up">▲</button>
+        <button type="button" data-key="ArrowLeft" aria-label="Move left">◀</button>
+        <button type="button" data-key="ArrowDown" aria-label="Move down">▼</button>
+        <button type="button" data-key="ArrowRight" aria-label="Move right">▶</button>
+      </div>
+      <div class="action-pad">
+        <button id="abilityButton" type="button">ACTIVATE</button>
+      </div>
+    </section>
+
+    <footer>
+      <p>Move with <kbd>WASD</kbd> / arrows · Activate with <kbd>Space</kbd> · Pause with <kbd>P</kbd></p>
+    </footer>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>

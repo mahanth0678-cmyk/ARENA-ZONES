@@ -1,0 +1,253 @@
+:root {
+  color-scheme: dark;
+  --bg: #050a12;
+  --panel: #0b1728;
+  --line: #1b3555;
+  --text: #eef7ff;
+  --muted: #94abc4;
+  --cyan: #40ddff;
+  --blue: #598cff;
+  --green: #42ef98;
+  --orange: #ffb648;
+  --danger: #ff4f64;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+  margin: 0;
+  background:
+    radial-gradient(circle at 50% 0%, #132942 0, transparent 38%),
+    var(--bg);
+  color: var(--text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+button {
+  font: inherit;
+}
+
+.game-shell {
+  width: min(100%, 1050px);
+}
+
+.topbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 0;
+  font-size: clamp(1.7rem, 5vw, 3.1rem);
+  line-height: 0.95;
+  letter-spacing: 0.08em;
+}
+
+.eyebrow {
+  margin-bottom: 6px;
+  color: var(--cyan);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+.top-actions,
+.action-pad {
+  display: flex;
+  gap: 8px;
+}
+
+.icon-button,
+.primary-button,
+.touch-controls button {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #0b1c30;
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.icon-button {
+  width: 42px;
+  height: 42px;
+  font-size: 1.15rem;
+}
+
+.icon-button:hover,
+.touch-controls button:hover {
+  border-color: var(--cyan);
+  background: #102740;
+}
+
+.game-frame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 3 / 2;
+  border: 1px solid #284866;
+  border-radius: 18px;
+  background: #06101d;
+  box-shadow: 0 24px 70px #0009;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.screen-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: linear-gradient(120deg, #02060bd9, #06111dd9);
+  backdrop-filter: blur(6px);
+}
+
+.screen-overlay.hidden {
+  display: none;
+}
+
+.screen-card {
+  max-width: 560px;
+  padding: clamp(24px, 5vw, 52px);
+  border: 1px solid #2f5578;
+  border-radius: 22px;
+  background: #071421e8;
+  text-align: center;
+  box-shadow: 0 22px 70px #0008;
+}
+
+.screen-card h2 {
+  margin-bottom: 14px;
+  font-size: clamp(2rem, 7vw, 4.5rem);
+  line-height: 0.9;
+  letter-spacing: 0.05em;
+}
+
+.screen-card p:not(.eyebrow) {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.primary-button {
+  padding: 13px 22px;
+  border-color: var(--cyan);
+  background: var(--cyan);
+  color: #04101b;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.toast {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  max-width: 80%;
+  padding: 10px 18px;
+  transform: translate(-50%, -140%);
+  border: 1px solid var(--cyan);
+  border-radius: 999px;
+  background: #061421e8;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  opacity: 0;
+  transition: 180ms ease;
+}
+
+.toast.show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+
+.touch-controls {
+  display: none;
+  justify-content: space-between;
+  margin-top: 14px;
+}
+
+.d-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(2, 48px);
+  gap: 6px;
+}
+
+.d-pad button:nth-child(1) {
+  grid-column: 2;
+}
+
+.d-pad button:nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.d-pad button:nth-child(3) {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.d-pad button:nth-child(4) {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.touch-controls button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 8px 14px;
+  font-weight: 900;
+}
+
+footer {
+  padding: 13px 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+kbd {
+  padding: 2px 5px;
+  border: 1px solid #34516c;
+  border-radius: 4px;
+  background: #091827;
+  color: var(--text);
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  body {
+    padding: 10px;
+  }
+
+  .touch-controls {
+    display: flex;
+  }
+
+  footer {
+    display: none;
+  }
+}
