@@ -29,6 +29,10 @@
     level: 1,
     zone: null,
     visitedZones: new Set(),
+    challengeStage: "visit",
+    challengeTarget: { x: WIDTH / 2, y: HEIGHT / 2, radius: 30 },
+    shieldActive: 0,
+    speedActive: 0,
     paused: false,
     sound: true,
     lastTime: performance.now(),
@@ -75,7 +79,15 @@
       showToast("ENTER A ZONE TO ACTIVATE AN ABILITY");
       return;
     }
-    showToast(`${player.ability.toUpperCase()} ACTIVATED`);
+    if (player.ability === "shield") {
+      state.shieldActive = 4;
+      showToast("SHIELD ACTIVE · 4 SEC");
+    } else if (player.ability === "speed") {
+      state.speedActive = 5;
+      showToast("SPEED BOOST · 5 SEC");
+    } else {
+      showToast(`${player.ability.toUpperCase()} ACTIVATED`);
+    }
   }
 
   function showScreen(eyebrow, title, text, buttonText) {
@@ -94,6 +106,10 @@
     state.screen = "playing";
     state.paused = false;
     state.elapsed = 0;
+    state.challengeStage = "visit";
+    state.visitedZones.clear();
+    state.shieldActive = 0;
+    state.speedActive = 0;
     player.x = WIDTH / 2;
     player.y = HEIGHT / 2;
     hideScreen();
@@ -121,6 +137,8 @@
       state.toastTimer -= dt;
       if (state.toastTimer <= 0) toast.classList.remove("show");
     }
+    state.shieldActive = Math.max(0, state.shieldActive - dt);
+    state.speedActive = Math.max(0, state.speedActive - dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -130,8 +148,9 @@
     const dx = (right ? 1 : 0) - (left ? 1 : 0);
     const dy = (down ? 1 : 0) - (up ? 1 : 0);
     const length = Math.hypot(dx, dy) || 1;
-    const targetVx = (dx / length) * player.speed;
-    const targetVy = (dy / length) * player.speed;
+    const activeSpeed = player.speed * (state.speedActive > 0 ? 1.45 : 1);
+    const targetVx = (dx / length) * activeSpeed;
+    const targetVy = (dy / length) * activeSpeed;
     const response = 1 - Math.pow(player.friction, dt * 60);
     player.vx += (targetVx - player.vx) * response;
     player.vy += (targetVy - player.vy) * response;
@@ -151,6 +170,34 @@
     else if (state.zone) {
       state.zone = null;
       player.ability = null;
+    }
+
+    updateChallenge(dt);
+  }
+
+  function updateChallenge(dt) {
+    if (state.challengeStage === "visit" && state.visitedZones.size === 4) {
+      state.challengeStage = "speedTarget";
+      showToast("SPEED TUTORIAL · REACH THE TARGET");
+    }
+
+    if (state.challengeStage === "speedTarget") {
+      const target = state.challengeTarget;
+      if (Math.hypot(player.x - target.x, player.y - target.y) < target.radius) {
+        state.challengeStage = "shieldStrip";
+        showToast("SHIELD TUTORIAL · CROSS THE HAZARD STRIP");
+      }
+    }
+
+    if (state.challengeStage === "shieldStrip") {
+      const inStrip = player.y > 285 && player.y < 355;
+      if (inStrip && state.shieldActive <= 0) {
+        showToast("ACTIVATE SHIELD BEFORE CROSSING");
+      }
+      if (inStrip && state.shieldActive > 0 && player.x > 760) {
+        state.challengeStage = "complete";
+        showToast("SPEED + SHIELD TUTORIAL COMPLETE");
+      }
     }
   }
 
@@ -195,6 +242,40 @@
         ctx.restore();
       });
     }
+
+    function drawChallenge() {
+      if (state.challengeStage === "speedTarget") {
+        const target = state.challengeTarget;
+        ctx.save();
+        ctx.translate(target.x, target.y);
+        ctx.strokeStyle = "#598cff";
+        ctx.lineWidth = 3;
+        ctx.shadowColor = "#598cff";
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.arc(0, 0, target.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#598cff";
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (state.challengeStage === "shieldStrip") {
+        ctx.save();
+        ctx.fillStyle = "#ff4f6428";
+        ctx.strokeStyle = "#ff4f64";
+        ctx.lineWidth = 2;
+        ctx.fillRect(180, 285, 600, 70);
+        ctx.strokeRect(180, 285, 600, 70);
+        ctx.fillStyle = "#ff4f64";
+        ctx.font = "900 12px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("HAZARD STRIP · SHIELD REQUIRED", WIDTH / 2, 326);
+        ctx.restore();
+      }
+    }
     for (let y = 0; y <= HEIGHT; y += 40) {
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -224,6 +305,7 @@
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     drawBackground();
     drawZones();
+    drawChallenge();
     drawPlayer();
   }
 
