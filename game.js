@@ -73,7 +73,11 @@
     level2FinalTimer: 20,
     closedTimer: 6,
     closedActive: false,
-    closedDuration: 0
+    closedDuration: 0,
+    laserWarningTimer: 2,
+    laserWarning: true,
+    laserActive: false,
+    laserPhase: 0
   };
 
   const player = {
@@ -110,6 +114,12 @@
   const closedAreas = [
     { x: 150, y: 220, w: 220, h: 145 },
     { x: 590, y: 350, w: 220, h: 145 }
+  ];
+
+  const lasers = [
+    { x: 240, y: 170, orientation: "vertical", length: 300, phase: 0 },
+    { x: 480, y: 420, orientation: "horizontal", length: 330, phase: Math.PI / 2 },
+    { x: 720, y: 180, orientation: "vertical", length: 280, phase: Math.PI }
   ];
 
   function resizeCanvas() {
@@ -172,6 +182,10 @@
     state.closedTimer = 6;
     state.closedActive = false;
     state.closedDuration = 0;
+    state.laserWarningTimer = 2;
+    state.laserWarning = true;
+    state.laserActive = false;
+    state.laserPhase = 0;
     blocks.forEach((block) => { block.alive = true; });
     toughBlocks.forEach((block) => {
       block.alive = true;
@@ -456,6 +470,16 @@
         state.closedActive = false;
         state.closedTimer = 7;
       }
+
+      function updateLaserGrid(dt) {
+        if (state.level !== 3) return;
+        state.laserWarningTimer -= dt;
+        state.laserPhase += dt;
+        if (state.laserWarningTimer <= 0) {
+          state.laserWarning = !state.laserWarning;
+          state.laserWarningTimer = state.laserWarning ? 1.2 : 0.65;
+        }
+      }
     } else {
       state.closedTimer -= dt;
       if (state.closedTimer <= 0) {
@@ -483,6 +507,7 @@
     updateHazardWaves(dt);
     updateLevel2Challenge(dt);
     updateClosedAreas(dt);
+    updateLaserGrid(dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -693,6 +718,33 @@
     ctx.restore();
   }
 
+  function drawLaserGrid() {
+    if (state.level !== 3) return;
+    lasers.forEach((laser) => {
+      ctx.save();
+      ctx.translate(laser.x, laser.y);
+      ctx.fillStyle = "#40ddff";
+      ctx.shadowColor = "#40ddff";
+      ctx.shadowBlur = 18;
+      ctx.fillRect(-12, -12, 24, 24);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = state.laserWarning ? "#ff4f64" : "#ffb648";
+      ctx.lineWidth = state.laserWarning ? 3 : 1;
+      ctx.setLineDash(state.laserWarning ? [12, 10] : [4, 12]);
+      ctx.globalAlpha = state.laserWarning ? 0.9 : 0.45;
+      ctx.beginPath();
+      if (laser.orientation === "vertical") {
+        ctx.moveTo(0, -laser.length / 2);
+        ctx.lineTo(0, laser.length / 2);
+      } else {
+        ctx.moveTo(-laser.length / 2, 0);
+        ctx.lineTo(laser.length / 2, 0);
+      }
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
   function drawPlayer() {
     ctx.save();
     const jumpOffset = state.jumpTimer > 0
@@ -788,6 +840,7 @@
     drawToughBlocks();
     drawHazardWave();
     drawClosedAreas();
+    drawLaserGrid();
     drawPlayer();
     drawHUD();
   }
