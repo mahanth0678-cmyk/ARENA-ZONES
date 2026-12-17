@@ -87,7 +87,8 @@
     zoneSwapTimer: 12,
     zoneSwapPreview: false,
     zoneSwapIndex: 0,
-    zonePreviewPositions: []
+    zonePreviewPositions: [],
+    rotatingPhase: 0
   };
 
   const player = {
@@ -212,6 +213,7 @@
     state.zoneSwapPreview = false;
     state.zoneSwapIndex = 0;
     state.zonePreviewPositions = [];
+    state.rotatingPhase = 0;
     zones[0].x = 92;
     zones[0].y = 92;
     zones[1].x = WIDTH - 92;
@@ -564,6 +566,18 @@
           }));
           showToast("ZONE SWAP IN 3 SEC");
         }
+
+        function updateRotatingHazards(dt) {
+          if (state.level !== 4) return;
+          state.rotatingPhase += dt * 1.2;
+          const radius = 190;
+          for (let index = 0; index < 3; index += 1) {
+            const angle = state.rotatingPhase + index * Math.PI * 2 / 3;
+            const x = WIDTH / 2 + Math.cos(angle) * radius;
+            const y = HEIGHT / 2 + Math.sin(angle) * radius;
+            if (Math.hypot(player.x - x, player.y - y) < player.radius + 28) takeDamage(12);
+          }
+        }
         if (state.zoneSwapTimer <= 0) {
           state.zoneSwapIndex += 1;
           zones.forEach((zone, index) => {
@@ -657,6 +671,7 @@
     updateLaserGrid(dt);
     updateShieldOverheat(dt);
     updateZoneSwaps(dt);
+    updateRotatingHazards(dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -883,6 +898,31 @@
     });
   }
 
+  function drawRotatingHazards() {
+    if (state.level !== 4) return;
+    ctx.save();
+    ctx.translate(WIDTH / 2, HEIGHT / 2);
+    ctx.strokeStyle = "#ff4f64";
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.arc(0, 0, 190, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    for (let index = 0; index < 3; index += 1) {
+      const angle = state.rotatingPhase + index * Math.PI * 2 / 3;
+      const x = Math.cos(angle) * 190;
+      const y = Math.sin(angle) * 190;
+      ctx.fillStyle = "#ff4f64";
+      ctx.shadowColor = "#ff4f64";
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.arc(x, y, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawLaserGrid() {
     if (state.level !== 3) return;
     lasers.forEach((laser) => {
@@ -1054,6 +1094,7 @@
     drawLaserGrid();
     drawPowerNodes();
     drawZonePreview();
+    drawRotatingHazards();
     drawPlayer();
     drawHUD();
   }
