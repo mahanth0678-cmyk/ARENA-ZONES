@@ -105,7 +105,9 @@
     coreAttackTimer: 6,
     coreAttackWarning: 0,
     coreAttackActive: 0,
-    coreCountered: false
+    coreCountered: false,
+    coreStage: 1,
+    coreAttackSecondary: null
   };
 
   const player = {
@@ -274,6 +276,8 @@
     state.coreAttackWarning = 0;
     state.coreAttackActive = 0;
     state.coreCountered = false;
+    state.coreStage = 1;
+    state.coreAttackSecondary = null;
     core.health = 100;
     coreBarriers.forEach((barrier) => {
       barrier.alive = true;
@@ -606,9 +610,13 @@
                 if (state.coreAttackTimer <= 0) {
                   const types = ["speed", "shield", "jump", "energy"];
                   state.coreAttackType = types[state.coreAttackIndex % types.length];
+                  state.coreStage = core.health > 66 ? 1 : core.health > 33 ? 2 : 3;
+                  state.coreAttackSecondary = state.coreStage === 3
+                    ? types[(state.coreAttackIndex + 1) % types.length]
+                    : null;
                   state.coreAttackIndex += 1;
                   state.coreAttackMode = "warning";
-                  state.coreAttackWarning = 2;
+                  state.coreAttackWarning = state.coreStage === 1 ? 2 : state.coreStage === 2 ? 1.5 : 1;
                   state.coreCountered = false;
                   showToast(`CORE ATTACK · ${state.coreAttackType.toUpperCase()}`);
                 }
@@ -616,7 +624,7 @@
                 state.coreAttackWarning -= dt;
                 if (state.coreAttackWarning <= 0) {
                   state.coreAttackMode = "active";
-                  state.coreAttackActive = 2.2;
+                  state.coreAttackActive = state.coreStage === 1 ? 2.2 : state.coreStage === 2 ? 2.6 : 3;
                 }
               } else {
                 state.coreAttackActive -= dt;
@@ -627,10 +635,19 @@
                     : state.coreAttackType === "jump"
                       ? state.jumpTimer > 0
                       : state.coreCountered;
-                if (!countered) takeDamage(16);
+                const secondaryCountered = state.coreAttackSecondary
+                  ? state.coreAttackSecondary === "speed"
+                    ? state.speedActive > 0
+                    : state.coreAttackSecondary === "shield"
+                      ? state.shieldActive > 0
+                      : state.coreAttackSecondary === "jump"
+                        ? state.jumpTimer > 0
+                        : state.coreCountered
+                  : true;
+                if (!countered || !secondaryCountered) takeDamage(state.coreStage === 3 ? 22 : 16);
                 if (state.coreAttackActive <= 0) {
                   state.coreAttackMode = "waiting";
-                  state.coreAttackTimer = 5;
+                  state.coreAttackTimer = state.coreStage === 1 ? 5 : state.coreStage === 2 ? 3.5 : 2.5;
                   state.coreCountered = false;
                 }
               }
@@ -1226,6 +1243,12 @@
       } else {
         ctx.beginPath();
         ctx.arc(core.x, core.y, 120, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (state.coreAttackSecondary) {
+        ctx.globalAlpha = 0.6;
+        ctx.beginPath();
+        ctx.arc(core.x, core.y, 225, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
