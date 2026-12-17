@@ -81,7 +81,9 @@
     laserWarning: true,
     laserActive: false,
     laserPhase: 0,
-    nodesDestroyed: 0
+    nodesDestroyed: 0,
+    level3Stage: "nodes",
+    level3FinalTimer: 15
   };
 
   const player = {
@@ -200,6 +202,8 @@
     state.laserActive = false;
     state.laserPhase = 0;
     state.nodesDestroyed = 0;
+    state.level3Stage = "nodes";
+    state.level3FinalTimer = 15;
     lasers.forEach((laser) => { laser.disabled = false; });
     powerNodes.forEach((node) => {
       node.alive = true;
@@ -428,7 +432,7 @@
   }
 
   function updateMovingBlocks(dt) {
-    if (state.level !== 2) return;
+    if (state.level !== 2 && state.level !== 3) return;
     movingBlocks.forEach((block) => {
       block.phase += dt * block.speed;
       block.position = block.base + Math.sin(block.phase) * block.range;
@@ -456,6 +460,18 @@
           if (state.dodgeCount >= 5) {
             state.level2Stage = "energy";
             showToast("ENERGY PHASE · DESTROY 5 TOUGH BLOCKS");
+          }
+
+          function updateLevel3Challenge(dt) {
+            if (state.level !== 3) return;
+            if (state.level3Stage === "nodes" && state.nodesDestroyed >= 3) {
+              state.level3Stage = "final";
+              state.level3FinalTimer = 15;
+              showToast("FINAL CHALLENGE · SURVIVE THE GRID");
+            } else if (state.level3Stage === "final") {
+              state.level3FinalTimer = Math.max(0, state.level3FinalTimer - dt);
+              if (state.level3FinalTimer <= 0) completeLevel();
+            }
           }
         }
       }
@@ -585,6 +601,7 @@
     updateMovingBlocks(dt);
     updateHazardWaves(dt);
     updateLevel2Challenge(dt);
+    updateLevel3Challenge(dt);
     updateClosedAreas(dt);
     updateLaserGrid(dt);
     updateShieldOverheat(dt);
@@ -726,7 +743,7 @@
   }
 
   function drawMovingBlocks() {
-    if (state.level !== 2) return;
+    if (state.level !== 2 && state.level !== 3) return;
     movingBlocks.forEach((block) => {
       const x = block.axis === "x" ? block.position : block.x;
       const y = block.axis === "y" ? block.position : block.y;
@@ -904,12 +921,20 @@
       };
       return progress[state.level1Stage] || 100;
     }
-    const progress = {
-      dodge: 20,
-      energy: 55,
-      final: 90
-    };
-    return progress[state.level2Stage] || 100;
+    if (state.level === 2) {
+      const progress = {
+        dodge: 20,
+        energy: 55,
+        final: 90
+      };
+      return progress[state.level2Stage] || 100;
+    }
+    if (state.level === 3) {
+      return state.level3Stage === "nodes"
+        ? Math.min(90, state.nodesDestroyed / 3 * 90)
+        : 90;
+    }
+    return 100;
   }
 
   function drawHUD() {
