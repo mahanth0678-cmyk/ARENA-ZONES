@@ -70,6 +70,12 @@
     { x: 680, y: 460, size: 36, alive: true }
   ];
 
+  const movingBlocks = [
+    { axis: "x", base: 180, position: 180, range: 150, speed: 1.4, y: 170, size: 38, phase: 0 },
+    { axis: "y", base: 470, position: 470, range: 130, speed: 1.1, x: 720, size: 38, phase: Math.PI / 2 },
+    { axis: "x", base: 540, position: 540, range: 110, speed: 1.7, y: 520, size: 34, phase: Math.PI }
+  ];
+
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = WIDTH * dpr;
@@ -224,6 +230,8 @@
     state.damageCooldown = Math.max(0, state.damageCooldown - dt);
     state.timeLeft = Math.max(0, state.timeLeft - dt);
     if (state.timeLeft <= 0) gameOver("TIME EXPIRED");
+
+    updateMovingBlocks(dt);
     state.jumpTimer = Math.max(0, state.jumpTimer - dt);
     if (state.screen !== "playing" || state.paused) return;
 
@@ -244,6 +252,19 @@
     if (dx === 0 && dy === 0) {
       player.vx *= Math.pow(player.friction, dt * 60);
       player.vy *= Math.pow(player.friction, dt * 60);
+    }
+
+    function updateMovingBlocks(dt) {
+      if (state.level !== 2) return;
+      movingBlocks.forEach((block) => {
+        block.phase += dt * block.speed;
+        block.position = block.base + Math.sin(block.phase) * block.range;
+        const x = block.axis === "x" ? block.position : block.x;
+        const y = block.axis === "y" ? block.position : block.y;
+        if (Math.hypot(player.x - x, player.y - y) < player.radius + block.size / 2) {
+          takeDamage(10);
+        }
+      });
     }
 
     player.x += player.vx * dt;
@@ -375,6 +396,21 @@
         ctx.restore();
       }
 
+      function drawMovingBlocks() {
+        if (state.level !== 2) return;
+        movingBlocks.forEach((block) => {
+          const x = block.axis === "x" ? block.position : block.x;
+          const y = block.axis === "y" ? block.position : block.y;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.fillStyle = "#ff4f64";
+          ctx.shadowColor = "#ff4f64";
+          ctx.shadowBlur = 16;
+          ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
+          ctx.restore();
+        });
+      }
+
       function getProgress() {
         const progress = {
           visit: 0,
@@ -495,6 +531,7 @@
     drawBackground();
     drawZones();
     drawChallenge();
+    drawMovingBlocks();
     drawPlayer();
     drawHUD();
   }
