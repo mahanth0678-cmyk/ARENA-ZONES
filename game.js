@@ -95,7 +95,10 @@
     lockoutTimer: 7,
     level4Stage: "collect",
     orbsCollected: 0,
-    level4FinalTimer: 25
+    level4FinalTimer: 25,
+    level5Stage: "barriers",
+    barriersDestroyed: 0,
+    coreHealth: 100
   };
 
   const player = {
@@ -162,6 +165,14 @@
     { x: 180, y: 520, active: true },
     { x: 480, y: 520, active: true },
     { x: 780, y: 520, active: true }
+  ];
+
+  const core = { x: WIDTH / 2, y: HEIGHT / 2, radius: 54, health: 100 };
+  const coreBarriers = [
+    { x: 420, y: 250, w: 120, h: 28, health: 2, alive: true },
+    { x: 420, y: 362, w: 120, h: 28, health: 2, alive: true },
+    { x: 390, y: 280, w: 28, h: 82, health: 2, alive: true },
+    { x: 542, y: 280, w: 28, h: 82, health: 2, alive: true }
   ];
 
   function resizeCanvas() {
@@ -246,6 +257,14 @@
     state.level4Stage = "collect";
     state.orbsCollected = 0;
     state.level4FinalTimer = 25;
+    state.level5Stage = "barriers";
+    state.barriersDestroyed = 0;
+    state.coreHealth = 100;
+    core.health = 100;
+    coreBarriers.forEach((barrier) => {
+      barrier.alive = true;
+      barrier.health = 2;
+    });
     energyOrbs.forEach((orb) => { orb.active = true; });
     fallingObjects.forEach((object) => {
       object.active = false;
@@ -374,6 +393,32 @@
       }
     } else if (player.ability === "energy") {
       if (!useEnergy(25)) return;
+      if (state.level === 5) {
+        const barrier = coreBarriers.find((item) =>
+          item.alive &&
+          player.x > item.x - 60 &&
+          player.x < item.x + item.w + 60 &&
+          player.y > item.y - 60 &&
+          player.y < item.y + item.h + 60
+        );
+        if (!barrier) {
+          showToast("MOVE CLOSE TO A CORE BARRIER");
+          return;
+        }
+        barrier.health -= 1;
+        if (barrier.health <= 0) {
+          barrier.alive = false;
+          state.barriersDestroyed += 1;
+          showToast(`BARRIER BROKEN · ${state.barriersDestroyed}/4`);
+          if (state.barriersDestroyed >= 4) {
+            state.level5Stage = "core";
+            showToast("CORE EXPOSED · ATTACK PATTERNS ACTIVE");
+          }
+        } else {
+          showToast("BARRIER DAMAGED · HIT AGAIN");
+        }
+        return;
+      }
       if (state.level === 3) {
         const node = powerNodes.find((item) =>
           item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 88
@@ -1066,6 +1111,33 @@
         ctx.restore();
       });
     }
+
+    function drawCore() {
+      if (state.level !== 5) return;
+      ctx.save();
+      ctx.translate(core.x, core.y);
+      ctx.fillStyle = "#ffb648";
+      ctx.shadowColor = "#ffb648";
+      ctx.shadowBlur = 28;
+      ctx.beginPath();
+      ctx.arc(0, 0, core.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#07111f";
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      coreBarriers.forEach((barrier) => {
+        if (!barrier.alive) return;
+        ctx.save();
+        ctx.fillStyle = "#40ddff";
+        ctx.shadowColor = "#40ddff";
+        ctx.shadowBlur = 14;
+        ctx.fillRect(barrier.x, barrier.y, barrier.w, barrier.h);
+        ctx.restore();
+      });
+    }
     ctx.restore();
   }
 
@@ -1193,6 +1265,11 @@
         ? state.orbsCollected / 8 * 90
         : 90;
     }
+    if (state.level === 5) {
+      return state.level5Stage === "barriers"
+        ? state.barriersDestroyed / 4 * 40
+        : 40;
+    }
     return 100;
   }
 
@@ -1248,6 +1325,7 @@
     drawRotatingHazards();
     drawFallingObjects();
     drawEnergyOrbs();
+    drawCore();
     drawPlayer();
     drawHUD();
   }
