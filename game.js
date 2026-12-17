@@ -33,6 +33,8 @@
     y: HEIGHT / 2,
     radius: 14,
     speed: 230,
+    acceleration: 900,
+    friction: 0.82,
     vx: 0,
     vy: 0
   };
@@ -103,8 +105,17 @@
     const dx = (right ? 1 : 0) - (left ? 1 : 0);
     const dy = (down ? 1 : 0) - (up ? 1 : 0);
     const length = Math.hypot(dx, dy) || 1;
-    player.vx = (dx / length) * player.speed;
-    player.vy = (dy / length) * player.speed;
+    const targetVx = (dx / length) * player.speed;
+    const targetVy = (dy / length) * player.speed;
+    const response = 1 - Math.pow(player.friction, dt * 60);
+    player.vx += (targetVx - player.vx) * response;
+    player.vy += (targetVy - player.vy) * response;
+
+    if (dx === 0 && dy === 0) {
+      player.vx *= Math.pow(player.friction, dt * 60);
+      player.vy *= Math.pow(player.friction, dt * 60);
+    }
+
     player.x += player.vx * dt;
     player.y += player.vy * dt;
     player.x = Math.max(player.radius, Math.min(WIDTH - player.radius, player.x));
@@ -201,7 +212,7 @@
   document.querySelectorAll("[data-key]").forEach((button) => {
     const code = button.dataset.key;
     button.addEventListener("pointerdown", (event) => {
-      event.preventPreventDefault();
+      event.preventDefault();
       setKey(code, true);
     });
     button.addEventListener("pointerup", () => setKey(code, false));
