@@ -37,6 +37,11 @@
     energy: 100,
     shieldCharge: 100,
     damageCooldown: 0,
+    waveIndex: 0,
+    waveMode: "waiting",
+    waveTimer: 8,
+    waveWarning: 0,
+    waveActive: 0,
     challengeTarget: { x: WIDTH / 2, y: HEIGHT / 2, radius: 30 },
     jumpTimer: 0,
     jumpCount: 0,
@@ -232,6 +237,7 @@
     if (state.timeLeft <= 0) gameOver("TIME EXPIRED");
 
     updateMovingBlocks(dt);
+    updateHazardWaves(dt);
     state.jumpTimer = Math.max(0, state.jumpTimer - dt);
     if (state.screen !== "playing" || state.paused) return;
 
@@ -263,6 +269,40 @@
         const y = block.axis === "y" ? block.position : block.y;
         if (Math.hypot(player.x - x, player.y - y) < player.radius + block.size / 2) {
           takeDamage(10);
+        }
+
+        function updateHazardWaves(dt) {
+          if (state.level !== 2 || state.waveIndex >= 3) return;
+          if (state.waveMode === "waiting") {
+            state.waveTimer -= dt;
+            if (state.waveTimer <= 0) {
+              state.waveMode = "warning";
+              state.waveWarning = 2;
+              showToast(`HAZARD WAVE ${state.waveIndex + 1}/3 · WARNING`);
+            }
+          } else if (state.waveMode === "warning") {
+            state.waveWarning -= dt;
+            if (state.waveWarning <= 0) {
+              state.waveMode = "active";
+              state.waveActive = 2.2;
+            }
+          } else {
+            state.waveActive -= dt;
+            const protectedByZone = state.zone === "shield";
+            if (!protectedByZone && state.shieldActive <= 0) {
+              const inWave = state.waveIndex === 0
+                ? Math.abs(player.y - 190) < 42
+                : state.waveIndex === 1
+                  ? Math.abs(player.x - 480) < 42
+                  : Math.abs(player.y - 450) < 42 || Math.abs(player.x - 300) < 42;
+              if (inWave) takeDamage(18);
+            }
+            if (state.waveActive <= 0) {
+              state.waveIndex += 1;
+              state.waveMode = "waiting";
+              state.waveTimer = 9;
+            }
+          }
         }
       });
     }
@@ -411,6 +451,31 @@
         });
       }
 
+      function drawHazardWave() {
+        if (state.level !== 2 || state.waveMode === "waiting" || state.waveIndex >= 3) return;
+        const warning = state.waveMode === "warning";
+        ctx.save();
+        ctx.strokeStyle = warning ? "#ffb648" : "#ff4f64";
+        ctx.fillStyle = warning ? "#ffb64818" : "#ff4f6428";
+        ctx.lineWidth = warning ? 3 : 5;
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = warning ? 16 : 26;
+        ctx.setLineDash(warning ? [14, 12] : []);
+        if (state.waveIndex === 0) {
+          ctx.fillRect(0, 148, WIDTH, 84);
+          ctx.strokeRect(0, 148, WIDTH, 84);
+        } else if (state.waveIndex === 1) {
+          ctx.fillRect(438, 0, 84, HEIGHT);
+          ctx.strokeRect(438, 0, 84, HEIGHT);
+        } else {
+          ctx.fillRect(0, 408, WIDTH, 84);
+          ctx.strokeRect(0, 408, WIDTH, 84);
+          ctx.fillRect(258, 0, 84, HEIGHT);
+          ctx.strokeRect(258, 0, 84, HEIGHT);
+        }
+        ctx.restore();
+      }
+
       function getProgress() {
         const progress = {
           visit: 0,
@@ -532,6 +597,7 @@
     drawZones();
     drawChallenge();
     drawMovingBlocks();
+    drawHazardWave();
     drawPlayer();
     drawHUD();
   }
