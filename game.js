@@ -83,7 +83,11 @@
     laserPhase: 0,
     nodesDestroyed: 0,
     level3Stage: "nodes",
-    level3FinalTimer: 15
+    level3FinalTimer: 15,
+    zoneSwapTimer: 12,
+    zoneSwapPreview: false,
+    zoneSwapIndex: 0,
+    zonePreviewPositions: []
   };
 
   const player = {
@@ -204,6 +208,18 @@
     state.nodesDestroyed = 0;
     state.level3Stage = "nodes";
     state.level3FinalTimer = 15;
+    state.zoneSwapTimer = 12;
+    state.zoneSwapPreview = false;
+    state.zoneSwapIndex = 0;
+    state.zonePreviewPositions = [];
+    zones[0].x = 92;
+    zones[0].y = 92;
+    zones[1].x = WIDTH - 92;
+    zones[1].y = 92;
+    zones[2].x = 92;
+    zones[2].y = HEIGHT - 92;
+    zones[3].x = WIDTH - 92;
+    zones[3].y = HEIGHT - 92;
     lasers.forEach((laser) => { laser.disabled = false; });
     powerNodes.forEach((node) => {
       node.alive = true;
@@ -529,6 +545,41 @@
         state.closedTimer = 7;
       }
 
+      function updateZoneSwaps(dt) {
+        if (state.level !== 4) return;
+        state.zoneSwapTimer -= dt;
+        if (state.zoneSwapTimer <= 3 && !state.zoneSwapPreview) {
+          state.zoneSwapPreview = true;
+          const corners = [
+            { x: 92, y: 92 },
+            { x: WIDTH - 92, y: 92 },
+            { x: WIDTH - 92, y: HEIGHT - 92 },
+            { x: 92, y: HEIGHT - 92 }
+          ];
+          const offset = (state.zoneSwapIndex + 1) % corners.length;
+          state.zonePreviewPositions = zones.map((zone, index) => ({
+            x: corners[(index + offset) % corners.length].x,
+            y: corners[(index + offset) % corners.length].y,
+            color: zone.color
+          }));
+          showToast("ZONE SWAP IN 3 SEC");
+        }
+        if (state.zoneSwapTimer <= 0) {
+          state.zoneSwapIndex += 1;
+          zones.forEach((zone, index) => {
+            const preview = state.zonePreviewPositions[index];
+            if (preview) {
+              zone.x = preview.x;
+              zone.y = preview.y;
+            }
+          });
+          state.zoneSwapPreview = false;
+          state.zonePreviewPositions = [];
+          state.zoneSwapTimer = 12;
+          showToast("ZONES SWAPPED");
+        }
+      }
+
       function updateShieldOverheat(dt) {
         if (state.shieldActive > 0) {
           state.shieldHeat += dt;
@@ -605,6 +656,7 @@
     updateClosedAreas(dt);
     updateLaserGrid(dt);
     updateShieldOverheat(dt);
+    updateZoneSwaps(dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -815,6 +867,22 @@
     ctx.restore();
   }
 
+  function drawZonePreview() {
+    if (state.level !== 4 || !state.zoneSwapPreview) return;
+    state.zonePreviewPositions.forEach((position) => {
+      ctx.save();
+      ctx.translate(position.x, position.y);
+      ctx.strokeStyle = position.color;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 64, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
   function drawLaserGrid() {
     if (state.level !== 3) return;
     lasers.forEach((laser) => {
@@ -985,6 +1053,7 @@
     drawClosedAreas();
     drawLaserGrid();
     drawPowerNodes();
+    drawZonePreview();
     drawPlayer();
     drawHUD();
   }
