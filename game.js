@@ -477,7 +477,19 @@
         state.laserPhase += dt;
         if (state.laserWarningTimer <= 0) {
           state.laserWarning = !state.laserWarning;
-          state.laserWarningTimer = state.laserWarning ? 1.2 : 0.65;
+          state.laserActive = !state.laserWarning;
+          state.laserWarningTimer = state.laserWarning ? 1.8 : 1.1;
+        }
+        if (state.laserActive && state.zone !== "shield" && state.shieldActive <= 0) {
+          lasers.forEach((laser) => {
+            const sweep = Math.sin(state.laserPhase * 1.7 + laser.phase) * 90;
+            const nearBeam = laser.orientation === "vertical"
+              ? Math.abs(player.x - (laser.x + sweep)) < 18 &&
+                Math.abs(player.y - laser.y) < laser.length / 2
+              : Math.abs(player.y - (laser.y + sweep)) < 18 &&
+                Math.abs(player.x - laser.x) < laser.length / 2;
+            if (nearBeam) takeDamage(16);
+          });
         }
       }
     } else {
@@ -741,6 +753,24 @@
         ctx.lineTo(laser.length / 2, 0);
       }
       ctx.stroke();
+      if (state.laserActive) {
+        const sweep = Math.sin(state.laserPhase * 1.7 + laser.phase) * 90;
+        ctx.strokeStyle = "#ff4f64";
+        ctx.lineWidth = 7;
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.95;
+        ctx.shadowColor = "#ff4f64";
+        ctx.shadowBlur = 24;
+        ctx.beginPath();
+        if (laser.orientation === "vertical") {
+          ctx.moveTo(sweep, -laser.length / 2);
+          ctx.lineTo(sweep, laser.length / 2);
+        } else {
+          ctx.moveTo(-laser.length / 2, sweep);
+          ctx.lineTo(laser.length / 2, sweep);
+        }
+        ctx.stroke();
+      }
       ctx.restore();
     });
   }
