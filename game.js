@@ -99,6 +99,8 @@
     level5Stage: "barriers",
     barriersDestroyed: 0,
     coreHealth: 100,
+    level5Countdown: 180,
+    levelScores: [0, 0, 0, 0, 0],
     coreAttackIndex: 0,
     coreAttackType: "speed",
     coreAttackMode: "waiting",
@@ -269,6 +271,7 @@
     state.level5Stage = "barriers";
     state.barriersDestroyed = 0;
     state.coreHealth = 100;
+    state.level5Countdown = 180;
     state.coreAttackIndex = 0;
     state.coreAttackType = "speed";
     state.coreAttackMode = "waiting";
@@ -523,13 +526,19 @@
     state.paused = false;
     state.unlockedLevel = Math.max(state.unlockedLevel, Math.min(5, state.level + 1));
     state.nextLevel = Math.min(5, state.level + 1);
+    state.levelScores[state.level - 1] = state.score;
     try {
       localStorage.setItem("arenaZonesUnlocked", String(state.unlockedLevel));
     } catch (error) {
       console.warn("Unlock storage unavailable", error);
     }
     const title = levelNames[state.level] || "ARENA CLEARED";
-    showScreen(`LEVEL ${state.level} COMPLETE`, title, `Score ${state.score} · Next arena unlocked`, state.level < 5 ? `ENTER LEVEL ${state.nextLevel}` : "VICTORY");
+    if (state.level === 5) {
+      const scores = state.levelScores.map((score, index) => `L${index + 1}:${score}`).join(" · ");
+      showScreen("VICTORY", "CORE OVERLOAD DEFEATED", scores, "PLAY AGAIN");
+    } else {
+      showScreen(`LEVEL ${state.level} COMPLETE`, title, `Score ${state.score} · Next arena unlocked`, `ENTER LEVEL ${state.nextLevel}`);
+    }
   }
 
   function updateLevel1Challenge(dt) {
@@ -619,6 +628,12 @@
                   state.coreAttackWarning = state.coreStage === 1 ? 2 : state.coreStage === 2 ? 1.5 : 1;
                   state.coreCountered = false;
                   showToast(`CORE ATTACK · ${state.coreAttackType.toUpperCase()}`);
+                }
+
+                function updateLevel5Challenge(dt) {
+                  if (state.level !== 5) return;
+                  state.level5Countdown = Math.max(0, state.level5Countdown - dt);
+                  if (state.level5Stage === "core" && core.health <= 0) completeLevel();
                 }
               } else if (state.coreAttackMode === "warning") {
                 state.coreAttackWarning -= dt;
@@ -887,6 +902,7 @@
     updateLevel2Challenge(dt);
     updateLevel3Challenge(dt);
     updateCoreAttacks(dt);
+    updateLevel5Challenge(dt);
     updateClosedAreas(dt);
     updateLaserGrid(dt);
     updateShieldOverheat(dt);
