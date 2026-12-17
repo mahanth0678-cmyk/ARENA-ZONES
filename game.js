@@ -30,6 +30,13 @@
     zone: null,
     visitedZones: new Set(),
     challengeStage: "visit",
+    level: 1,
+    score: 0,
+    timeLeft: 90,
+    health: 100,
+    energy: 100,
+    shieldCharge: 100,
+    damageCooldown: 0,
     challengeTarget: { x: WIDTH / 2, y: HEIGHT / 2, radius: 30 },
     jumpTimer: 0,
     jumpCount: 0,
@@ -103,12 +110,16 @@
     }
 
     if (player.ability === "shield") {
+      if (!useEnergy(25)) return;
       state.shieldActive = 4;
+      state.shieldCharge = Math.max(0, state.shieldCharge - 25);
       showToast("SHIELD ACTIVE · 4 SEC");
     } else if (player.ability === "speed") {
+      if (!useEnergy(20)) return;
       state.speedActive = 5;
       showToast("SPEED BOOST · 5 SEC");
     } else if (player.ability === "jump") {
+      if (!useEnergy(15)) return;
       if (state.jumpTimer > 0) return;
       state.jumpTimer = 0.65;
       state.jumpCount += 1;
@@ -120,12 +131,22 @@
         showToast("ENERGY TUTORIAL · DESTROY 3 BLOCKS");
       }
     } else if (player.ability === "energy") {
+      if (!useEnergy(25)) return;
       const block = blocks.find((item) =>
         item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 82
       );
       if (!block) {
         showToast("MOVE CLOSE TO A BLOCK");
         return;
+      }
+
+      function useEnergy(amount) {
+        if (state.energy < amount) {
+          showToast("NOT ENOUGH ENERGY");
+          return false;
+        }
+        state.energy -= amount;
+        return true;
       }
       block.alive = false;
       state.destroyedBlocks += 1;
@@ -156,6 +177,12 @@
     state.screen = "playing";
     state.paused = false;
     state.elapsed = 0;
+    state.score = 0;
+    state.timeLeft = 90;
+    state.health = 100;
+    state.energy = 100;
+    state.shieldCharge = 100;
+    state.damageCooldown = 0;
     state.challengeStage = "visit";
     state.visitedZones.clear();
     state.shieldActive = 0;
@@ -194,6 +221,9 @@
     }
     state.shieldActive = Math.max(0, state.shieldActive - dt);
     state.speedActive = Math.max(0, state.speedActive - dt);
+    state.damageCooldown = Math.max(0, state.damageCooldown - dt);
+    state.timeLeft = Math.max(0, state.timeLeft - dt);
+    if (state.timeLeft <= 0) gameOver("TIME EXPIRED");
     state.jumpTimer = Math.max(0, state.jumpTimer - dt);
     if (state.screen !== "playing" || state.paused) return;
 
@@ -231,6 +261,20 @@
     updateChallenge(dt);
   }
 
+  function takeDamage(amount) {
+    if (state.damageCooldown > 0 || state.shieldActive > 0) return;
+    state.health = Math.max(0, state.health - amount);
+    state.damageCooldown = 0.7;
+    showToast(`DAMAGE · ${amount}`);
+    if (state.health <= 0) gameOver("ARENA DEPLETED");
+  }
+
+  function gameOver(reason) {
+    state.screen = "gameover";
+    state.paused = false;
+    showScreen("GAME OVER", reason, `Score ${state.score} · Level ${state.level}`, "RETRY");
+  }
+
   function updateChallenge(dt) {
     if (state.challengeStage === "visit" && state.visitedZones.size === 4) {
       state.challengeStage = "speedTarget";
@@ -249,6 +293,7 @@
       const inStrip = player.y > 285 && player.y < 355;
       if (inStrip && state.shieldActive <= 0) {
         showToast("ACTIVATE SHIELD BEFORE CROSSING");
+        takeDamage(12);
       }
       if (inStrip && state.shieldActive > 0 && player.x > 760) {
         state.challengeStage = "complete";
@@ -330,6 +375,56 @@
         ctx.restore();
       }
 
+      function getProgress() {
+        const progress = {
+          visit: 0,
+          speedTarget: 15,
+          shieldStrip: 30,
+          complete: 45,
+          jump: 60,
+          destroy: 75,
+          final: 90
+        };
+        return progress[state.challengeStage] || 100;
+      }
+
+      function drawHUD() {
+        const panel = (x, label, value, color, width = 112) => {
+          ctx.save();
+          ctx.fillStyle = "#071421cc";
+          ctx.fillRect(x, 18, width, 48);
+          ctx.strokeStyle = "#284866";
+          ctx.strokeRect(x, 18, width, 48);
+          ctx.fillStyle = "#94abc4";
+          ctx.font = "700 10px system-ui";
+          ctx.fillText(label, x + 12, 34);
+          ctx.fillStyle = color;
+          ctx.font = "900 18px system-ui";
+          ctx.fillText(value, x + 12, 56);
+          ctx.restore();
+        };
+
+        panel(18, "LEVEL", `0${state.level}`, "#eef7ff", 92);
+        panel(118, "SCORE", String(state.score).padStart(5, "0"), "#40ddff", 118);
+        panel(244, "TIME", `${Math.ceil(state.timeLeft)} SEC`, "#ffb648", 112);
+        panel(364, "HEALTH", `${Math.ceil(state.health)}%`, "#ff4f64", 112);
+        panel(484, "ENERGY", `${Math.ceil(state.energy)}%`, "#ffb648", 112);
+        panel(604, "SHIELD", `${Math.ceil(state.shieldCharge)}%`, "#40ddff", 112);
+        panel(724, "ZONE", (state.zone || "NONE").toUpperCase(), "#42ef98", 112);
+
+        ctx.save();
+        ctx.fillStyle = "#071421cc";
+        ctx.fillRect(18, HEIGHT - 52, WIDTH - 36, 34);
+        ctx.fillStyle = "#17314b";
+        ctx.fillRect(112, HEIGHT - 40, WIDTH - 148, 10);
+        ctx.fillStyle = "#42ef98";
+        ctx.fillRect(112, HEIGHT - 40, (WIDTH - 148) * getProgress() / 100, 10);
+        ctx.fillStyle = "#94abc4";
+        ctx.font = "800 11px system-ui";
+        ctx.fillText("PROGRESS", 30, HEIGHT - 31);
+        ctx.restore();
+      }
+
       if (state.challengeStage === "shieldStrip") {
         ctx.save();
         ctx.fillStyle = "#ff4f6428";
@@ -401,6 +496,7 @@
     drawZones();
     drawChallenge();
     drawPlayer();
+    drawHUD();
   }
 
   function loop(now) {
