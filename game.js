@@ -24,29 +24,34 @@
     { name: "Energy", ability: "energy", x: WIDTH - 92, y: HEIGHT - 92, color: "#ffb648", icon: "⚡" }
   ];
 
+  const levelTimes = { 1: 90, 2: 120, 3: 135, 4: 150, 5: 180 };
+  const levelNames = {
+    1: "ZONE TRAINING",
+    2: "HAZARD SURVIVAL",
+    3: "LASER GRID",
+    4: "SHIFTING ARENA",
+    5: "CORE OVERLOAD"
+  };
+
   const state = {
     screen: "start",
     level: 1,
-    zone: null,
-    visitedZones: new Set(),
-    challengeStage: "visit",
-    level: 1,
+    nextLevel: 1,
+    unlockedLevel: 1,
+    paused: false,
+    sound: true,
+    elapsed: 0,
+    lastTime: performance.now(),
+    toastTimer: 0,
     score: 0,
     timeLeft: 90,
     health: 100,
     energy: 100,
     shieldCharge: 100,
     damageCooldown: 0,
-    waveIndex: 0,
-    waveMode: "waiting",
-    waveTimer: 8,
-    waveWarning: 0,
-    waveActive: 0,
-    level2Stage: "dodge",
-    dodgeCount: 0,
-    dodgeTimer: 0,
-    dodgeHit: false,
-    toughDestroyed: 0,
+    zone: null,
+    visitedZones: new Set(),
+    level1Stage: "visit",
     challengeTarget: { x: WIDTH / 2, y: HEIGHT / 2, radius: 30 },
     jumpTimer: 0,
     jumpCount: 0,
@@ -55,11 +60,20 @@
     finalSequence: ["speed", "shield", "jump", "energy"],
     shieldActive: 0,
     speedActive: 0,
-    paused: false,
-    sound: true,
-    lastTime: performance.now(),
-    elapsed: 0,
-    toastTimer: 0
+    level2Stage: "dodge",
+    dodgeCount: 0,
+    dodgeTimer: 0,
+    dodgeHit: false,
+    toughDestroyed: 0,
+    waveIndex: 0,
+    waveMode: "waiting",
+    waveTimer: 8,
+    waveWarning: 0,
+    waveActive: 0,
+    level2FinalTimer: 20,
+    closedTimer: 6,
+    closedActive: false,
+    closedDuration: 0
   };
 
   const player = {
@@ -67,7 +81,6 @@
     y: HEIGHT / 2,
     radius: 14,
     speed: 230,
-    acceleration: 900,
     friction: 0.82,
     vx: 0,
     vy: 0,
@@ -94,6 +107,11 @@
     { x: 820, y: 250, size: 42, health: 2, alive: true }
   ];
 
+  const closedAreas = [
+    { x: 150, y: 220, w: 220, h: 145 },
+    { x: 590, y: 350, w: 220, h: 145 }
+  ];
+
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = WIDTH * dpr;
@@ -108,6 +126,97 @@
     state.toastTimer = 1.8;
   }
 
+  function showScreen(eyebrow, title, text, buttonText) {
+    overlayEyebrow.textContent = eyebrow;
+    overlayTitle.textContent = title;
+    overlayText.textContent = text;
+    startButton.textContent = buttonText;
+    overlay.classList.remove("hidden");
+  }
+
+  function hideScreen() {
+    overlay.classList.add("hidden");
+  }
+
+  function resetLevelState(level) {
+    state.level = level;
+    state.screen = "playing";
+    state.paused = false;
+    state.elapsed = 0;
+    state.score = 0;
+    state.timeLeft = levelTimes[level] || 90;
+    state.health = 100;
+    state.energy = 100;
+    state.shieldCharge = 100;
+    state.damageCooldown = 0;
+    state.zone = null;
+    state.visitedZones.clear();
+    state.level1Stage = "visit";
+    state.jumpTimer = 0;
+    state.jumpCount = 0;
+    state.destroyedBlocks = 0;
+    state.finalAbilityIndex = 0;
+    state.shieldActive = 0;
+    state.speedActive = 0;
+    state.level2Stage = "dodge";
+    state.dodgeCount = 0;
+    state.dodgeTimer = 0;
+    state.dodgeHit = false;
+    state.toughDestroyed = 0;
+    state.waveIndex = 0;
+    state.waveMode = "waiting";
+    state.waveTimer = 8;
+    state.waveWarning = 0;
+    state.waveActive = 0;
+    state.level2FinalTimer = 20;
+    state.closedTimer = 6;
+    state.closedActive = false;
+    state.closedDuration = 0;
+    blocks.forEach((block) => { block.alive = true; });
+    toughBlocks.forEach((block) => {
+      block.alive = true;
+      block.health = 2;
+    });
+    movingBlocks.forEach((block, index) => {
+      block.phase = index * Math.PI / 2;
+      block.position = block.base;
+    });
+    player.x = WIDTH / 2;
+    player.y = HEIGHT / 2;
+    player.vx = 0;
+    player.vy = 0;
+    player.ability = null;
+    hideScreen();
+  }
+
+  function startLevel(level) {
+    if (level > state.unlockedLevel) {
+      showToast(`LEVEL ${level} IS LOCKED`);
+      return;
+    }
+    resetLevelState(level);
+  }
+
+  function startGame() {
+    startLevel(state.level);
+  }
+
+  function togglePause() {
+    if (state.screen !== "playing") return;
+    state.paused = !state.paused;
+    if (state.paused) {
+      showScreen("GAME PAUSED", "PAUSED", "Your run is frozen. Resume when ready.", "RESUME");
+    } else {
+      hideScreen();
+    }
+  }
+
+  function restart() {
+    if (state.screen === "start") return;
+    startLevel(state.level);
+    showToast("LEVEL RESTARTED");
+  }
+
   function enterZone(zone) {
     if (!zone || state.zone === zone.ability) return;
     state.zone = zone.ability;
@@ -116,12 +225,22 @@
     showToast(`${zone.name.toUpperCase()} ZONE · ${zone.ability.toUpperCase()} READY`);
   }
 
+  function useEnergy(amount) {
+    if (state.energy < amount) {
+      showToast("NOT ENOUGH ENERGY");
+      return false;
+    }
+    state.energy -= amount;
+    return true;
+  }
+
   function activateAbility() {
     if (!player.ability) {
       showToast("ENTER A ZONE TO ACTIVATE AN ABILITY");
       return;
     }
-    if (state.challengeStage === "final") {
+
+    if (state.level === 1 && state.level1Stage === "final") {
       const expected = state.finalSequence[state.finalAbilityIndex];
       if (player.ability === expected) {
         state.finalAbilityIndex += 1;
@@ -143,241 +262,56 @@
       state.speedActive = 5;
       showToast("SPEED BOOST · 5 SEC");
     } else if (player.ability === "jump") {
-      if (!useEnergy(15)) return;
-      if (state.jumpTimer > 0) return;
+      if (!useEnergy(15) || state.jumpTimer > 0) return;
       state.jumpTimer = 0.65;
       state.jumpCount += 1;
       showToast(`JUMP ${state.jumpCount}/3`);
-      if (state.challengeStage === "jump" && state.jumpCount >= 3) {
-        state.challengeStage = "destroy";
+      if (state.level === 1 && state.level1Stage === "jump" && state.jumpCount >= 3) {
+        state.level1Stage = "destroy";
         state.destroyedBlocks = 0;
         blocks.forEach((block) => { block.alive = true; });
         showToast("ENERGY TUTORIAL · DESTROY 3 BLOCKS");
       }
     } else if (player.ability === "energy") {
       if (!useEnergy(25)) return;
-      const block = state.level === 2 && state.level2Stage === "energy"
-        ? toughBlocks.find((item) =>
-          item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 88
+      const target = state.level === 2 && state.level2Stage === "energy"
+        ? toughBlocks.find((block) =>
+          block.alive && Math.hypot(player.x - block.x, player.y - block.y) < 88
         )
-        : blocks.find((item) =>
-          item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 82
+        : blocks.find((block) =>
+          block.alive && Math.hypot(player.x - block.x, player.y - block.y) < 82
         );
-      if (!block) {
+
+      if (!target) {
         showToast("MOVE CLOSE TO A BLOCK");
         return;
       }
 
-      function useEnergy(amount) {
-        if (state.energy < amount) {
-          showToast("NOT ENOUGH ENERGY");
-          return false;
-        }
-        state.energy -= amount;
-        return true;
-      }
       if (state.level === 2 && state.level2Stage === "energy") {
-        block.health -= 1;
-        if (block.health <= 0) {
-          block.alive = false;
+        target.health -= 1;
+        if (target.health <= 0) {
+          target.alive = false;
           state.toughDestroyed += 1;
           showToast(`TOUGH BLOCK DESTROYED · ${state.toughDestroyed}/5`);
           if (state.toughDestroyed >= 5) {
-            state.level2Stage = "complete";
-            showToast("LEVEL 2 ENERGY PHASE COMPLETE");
+            state.level2Stage = "final";
+            state.level2FinalTimer = 20;
+            showToast("FINAL SURVIVAL · MIXED HAZARDS");
           }
         } else {
           showToast("TOUGH BLOCK DAMAGED · HIT AGAIN");
         }
       } else {
-        block.alive = false;
+        target.alive = false;
         state.destroyedBlocks += 1;
         showToast(`BLOCK DESTROYED · ${state.destroyedBlocks}/3`);
+        if (state.level === 1 && state.level1Stage === "destroy" && state.destroyedBlocks >= 3) {
+          state.level1Stage = "final";
+          state.finalAbilityIndex = 0;
+          showToast("FINAL CHALLENGE · USE ALL FOUR ABILITIES");
+        }
       }
-      if (state.challengeStage === "destroy" && state.destroyedBlocks >= 3) {
-        state.challengeStage = "final";
-        state.finalAbilityIndex = 0;
-        showToast("FINAL CHALLENGE · USE ALL FOUR ABILITIES");
-      }
-    } else {
-      showToast(`${player.ability.toUpperCase()} ACTIVATED`);
     }
-  }
-
-  function showScreen(eyebrow, title, text, buttonText) {
-    overlayEyebrow.textContent = eyebrow;
-    overlayTitle.textContent = title;
-    overlayText.textContent = text;
-    startButton.textContent = buttonText;
-    overlay.classList.remove("hidden");
-  }
-
-  function hideScreen() {
-    overlay.classList.add("hidden");
-  }
-
-  function startGame() {
-    state.screen = "playing";
-    state.paused = false;
-    state.elapsed = 0;
-    state.score = 0;
-    state.timeLeft = 90;
-    state.health = 100;
-    state.energy = 100;
-    state.shieldCharge = 100;
-    state.damageCooldown = 0;
-    state.challengeStage = "visit";
-    state.visitedZones.clear();
-    state.shieldActive = 0;
-    state.speedActive = 0;
-    state.jumpTimer = 0;
-    state.jumpCount = 0;
-    state.destroyedBlocks = 0;
-    state.finalAbilityIndex = 0;
-    blocks.forEach((block) => { block.alive = true; });
-    player.x = WIDTH / 2;
-    player.y = HEIGHT / 2;
-    hideScreen();
-  }
-
-  function togglePause() {
-    if (state.screen !== "playing") return;
-    state.paused = !state.paused;
-    if (state.paused) {
-      showScreen("GAME PAUSED", "PAUSED", "Your run is frozen. Resume when ready.", "RESUME");
-    } else {
-      hideScreen();
-    }
-  }
-
-  function restart() {
-    if (state.screen === "start") return;
-    startGame();
-    showToast("LEVEL RESTARTED");
-  }
-
-  function update(dt) {
-    state.elapsed += dt;
-    if (state.toastTimer > 0) {
-      state.toastTimer -= dt;
-      if (state.toastTimer <= 0) toast.classList.remove("show");
-    }
-    state.shieldActive = Math.max(0, state.shieldActive - dt);
-    state.speedActive = Math.max(0, state.speedActive - dt);
-    state.damageCooldown = Math.max(0, state.damageCooldown - dt);
-    state.timeLeft = Math.max(0, state.timeLeft - dt);
-    if (state.timeLeft <= 0) gameOver("TIME EXPIRED");
-
-    updateMovingBlocks(dt);
-    updateHazardWaves(dt);
-    updateLevel2Challenge(dt);
-    state.jumpTimer = Math.max(0, state.jumpTimer - dt);
-    if (state.screen !== "playing" || state.paused) return;
-
-    const left = keys.has("ArrowLeft") || keys.has("KeyA");
-    const right = keys.has("ArrowRight") || keys.has("KeyD");
-    const up = keys.has("ArrowUp") || keys.has("KeyW");
-    const down = keys.has("ArrowDown") || keys.has("KeyS");
-    const dx = (right ? 1 : 0) - (left ? 1 : 0);
-    const dy = (down ? 1 : 0) - (up ? 1 : 0);
-    const length = Math.hypot(dx, dy) || 1;
-    const activeSpeed = player.speed * (state.speedActive > 0 ? 1.45 : 1);
-    const targetVx = (dx / length) * activeSpeed;
-    const targetVy = (dy / length) * activeSpeed;
-    const response = 1 - Math.pow(player.friction, dt * 60);
-    player.vx += (targetVx - player.vx) * response;
-    player.vy += (targetVy - player.vy) * response;
-
-    if (dx === 0 && dy === 0) {
-      player.vx *= Math.pow(player.friction, dt * 60);
-      player.vy *= Math.pow(player.friction, dt * 60);
-    }
-
-    function updateMovingBlocks(dt) {
-      if (state.level !== 2) return;
-      movingBlocks.forEach((block) => {
-        block.phase += dt * block.speed;
-        block.position = block.base + Math.sin(block.phase) * block.range;
-        const x = block.axis === "x" ? block.position : block.x;
-        const y = block.axis === "y" ? block.position : block.y;
-        if (Math.hypot(player.x - x, player.y - y) < player.radius + block.size / 2) {
-          state.dodgeHit = true;
-          takeDamage(10);
-        }
-
-        function updateLevel2Challenge(dt) {
-          if (state.level !== 2 || state.level2Stage !== "dodge") return;
-          if (state.dodgeHit) {
-            state.dodgeHit = false;
-            state.dodgeTimer = 0;
-            return;
-          }
-          state.dodgeTimer += dt;
-          if (state.dodgeTimer >= 2) {
-            state.dodgeTimer = 0;
-            state.dodgeCount += 1;
-            showToast(`DODGE ${state.dodgeCount}/5`);
-            if (state.dodgeCount >= 5) {
-              state.level2Stage = "energy";
-              state.toughDestroyed = 0;
-              toughBlocks.forEach((block) => {
-                block.alive = true;
-                block.health = 2;
-              });
-              showToast("ENERGY PHASE · DESTROY 5 TOUGH BLOCKS");
-            }
-          }
-        }
-
-        function updateHazardWaves(dt) {
-          if (state.level !== 2 || state.waveIndex >= 3) return;
-          if (state.waveMode === "waiting") {
-            state.waveTimer -= dt;
-            if (state.waveTimer <= 0) {
-              state.waveMode = "warning";
-              state.waveWarning = 2;
-              showToast(`HAZARD WAVE ${state.waveIndex + 1}/3 · WARNING`);
-            }
-          } else if (state.waveMode === "warning") {
-            state.waveWarning -= dt;
-            if (state.waveWarning <= 0) {
-              state.waveMode = "active";
-              state.waveActive = 2.2;
-            }
-          } else {
-            state.waveActive -= dt;
-            const protectedByZone = state.zone === "shield";
-            if (!protectedByZone && state.shieldActive <= 0) {
-              const inWave = state.waveIndex === 0
-                ? Math.abs(player.y - 190) < 42
-                : state.waveIndex === 1
-                  ? Math.abs(player.x - 480) < 42
-                  : Math.abs(player.y - 450) < 42 || Math.abs(player.x - 300) < 42;
-              if (inWave) takeDamage(18);
-            }
-            if (state.waveActive <= 0) {
-              state.waveIndex += 1;
-              state.waveMode = "waiting";
-              state.waveTimer = 9;
-            }
-          }
-        }
-      });
-    }
-
-    player.x += player.vx * dt;
-    player.y += player.vy * dt;
-    player.x = Math.max(player.radius, Math.min(WIDTH - player.radius, player.x));
-    player.y = Math.max(player.radius, Math.min(HEIGHT - player.radius, player.y));
-
-    const currentZone = zones.find((zone) => Math.hypot(player.x - zone.x, player.y - zone.y) < 72);
-    if (currentZone) enterZone(currentZone);
-    else if (state.zone) {
-      state.zone = null;
-      player.ability = null;
-    }
-
-    updateChallenge(dt);
   }
 
   function takeDamage(amount) {
@@ -394,43 +328,196 @@
     showScreen("GAME OVER", reason, `Score ${state.score} · Level ${state.level}`, "RETRY");
   }
 
-  function updateChallenge(dt) {
-    if (state.challengeStage === "visit" && state.visitedZones.size === 4) {
-      state.challengeStage = "speedTarget";
+  function completeLevel() {
+    state.screen = "complete";
+    state.paused = false;
+    state.unlockedLevel = Math.max(state.unlockedLevel, Math.min(5, state.level + 1));
+    state.nextLevel = Math.min(5, state.level + 1);
+    try {
+      localStorage.setItem("arenaZonesUnlocked", String(state.unlockedLevel));
+    } catch (error) {
+      console.warn("Unlock storage unavailable", error);
+    }
+    const title = levelNames[state.level] || "ARENA CLEARED";
+    showScreen(`LEVEL ${state.level} COMPLETE`, title, `Score ${state.score} · Next arena unlocked`, state.level < 5 ? `ENTER LEVEL ${state.nextLevel}` : "VICTORY");
+  }
+
+  function updateLevel1Challenge(dt) {
+    if (state.level !== 1) return;
+    if (state.level1Stage === "visit" && state.visitedZones.size === 4) {
+      state.level1Stage = "speedTarget";
       showToast("SPEED TUTORIAL · REACH THE TARGET");
     }
 
-    if (state.challengeStage === "speedTarget") {
+    if (state.level1Stage === "speedTarget") {
       const target = state.challengeTarget;
       if (Math.hypot(player.x - target.x, player.y - target.y) < target.radius) {
-        state.challengeStage = "shieldStrip";
+        state.level1Stage = "shieldStrip";
         showToast("SHIELD TUTORIAL · CROSS THE HAZARD STRIP");
       }
     }
 
-    if (state.challengeStage === "shieldStrip") {
+    if (state.level1Stage === "shieldStrip") {
       const inStrip = player.y > 285 && player.y < 355;
       if (inStrip && state.shieldActive <= 0) {
         showToast("ACTIVATE SHIELD BEFORE CROSSING");
         takeDamage(12);
       }
       if (inStrip && state.shieldActive > 0 && player.x > 760) {
-        state.challengeStage = "complete";
-        showToast("SPEED + SHIELD TUTORIAL COMPLETE");
+        state.level1Stage = "jump";
+        state.jumpCount = 0;
+        showToast("JUMP TUTORIAL · MAKE 3 JUMPS");
       }
-    }
-
-    if (state.challengeStage === "complete") {
-      state.challengeStage = "jump";
-      state.jumpCount = 0;
-      showToast("JUMP TUTORIAL · MAKE 3 JUMPS");
     }
   }
 
-  function completeLevel() {
-    state.screen = "complete";
-    state.paused = false;
-    showScreen("LEVEL 1 COMPLETE", "ZONE TRAINING CLEARED", "All four abilities are online. The next arena awaits.", "PLAY AGAIN");
+  function updateMovingBlocks(dt) {
+    if (state.level !== 2) return;
+    movingBlocks.forEach((block) => {
+      block.phase += dt * block.speed;
+      block.position = block.base + Math.sin(block.phase) * block.range;
+      const x = block.axis === "x" ? block.position : block.x;
+      const y = block.axis === "y" ? block.position : block.y;
+      if (Math.hypot(player.x - x, player.y - y) < player.radius + block.size / 2) {
+        state.dodgeHit = true;
+        takeDamage(10);
+      }
+    });
+  }
+
+  function updateLevel2Challenge(dt) {
+    if (state.level !== 2) return;
+    if (state.level2Stage === "dodge") {
+      if (state.dodgeHit) {
+        state.dodgeHit = false;
+        state.dodgeTimer = 0;
+      } else {
+        state.dodgeTimer += dt;
+        if (state.dodgeTimer >= 2) {
+          state.dodgeTimer = 0;
+          state.dodgeCount += 1;
+          showToast(`DODGE ${state.dodgeCount}/5`);
+          if (state.dodgeCount >= 5) {
+            state.level2Stage = "energy";
+            showToast("ENERGY PHASE · DESTROY 5 TOUGH BLOCKS");
+          }
+        }
+      }
+    } else if (state.level2Stage === "final") {
+      state.level2FinalTimer = Math.max(0, state.level2FinalTimer - dt);
+      if (state.level2FinalTimer <= 0) completeLevel();
+    }
+  }
+
+  function updateHazardWaves(dt) {
+    if (state.level !== 2 || state.waveIndex >= 3) return;
+    if (state.waveMode === "waiting") {
+      state.waveTimer -= dt;
+      if (state.waveTimer <= 0) {
+        state.waveMode = "warning";
+        state.waveWarning = 2;
+        showToast(`HAZARD WAVE ${state.waveIndex + 1}/3 · WARNING`);
+      }
+    } else if (state.waveMode === "warning") {
+      state.waveWarning -= dt;
+      if (state.waveWarning <= 0) {
+        state.waveMode = "active";
+        state.waveActive = 2.2;
+      }
+    } else {
+      state.waveActive -= dt;
+      const protectedByZone = state.zone === "shield";
+      if (!protectedByZone && state.shieldActive <= 0) {
+        const inWave = state.waveIndex === 0
+          ? Math.abs(player.y - 190) < 42
+          : state.waveIndex === 1
+            ? Math.abs(player.x - 480) < 42
+            : Math.abs(player.y - 450) < 42 || Math.abs(player.x - 300) < 42;
+        if (inWave) takeDamage(18);
+      }
+      if (state.waveActive <= 0) {
+        state.waveIndex += 1;
+        state.waveMode = "waiting";
+        state.waveTimer = 9;
+      }
+    }
+  }
+
+  function updateClosedAreas(dt) {
+    if (state.level !== 2 || state.level2Stage !== "final") return;
+    if (state.closedActive) {
+      state.closedDuration -= dt;
+      closedAreas.forEach((area) => {
+        const inside = player.x > area.x && player.x < area.x + area.w &&
+          player.y > area.y && player.y < area.y + area.h;
+        if (inside) takeDamage(14);
+      });
+      if (state.closedDuration <= 0) {
+        state.closedActive = false;
+        state.closedTimer = 7;
+      }
+    } else {
+      state.closedTimer -= dt;
+      if (state.closedTimer <= 0) {
+        state.closedActive = true;
+        state.closedDuration = 3;
+        showToast("AREAS TEMPORARILY CLOSED");
+      }
+    }
+  }
+
+  function update(dt) {
+    state.elapsed += dt;
+    if (state.toastTimer > 0) {
+      state.toastTimer -= dt;
+      if (state.toastTimer <= 0) toast.classList.remove("show");
+    }
+    state.shieldActive = Math.max(0, state.shieldActive - dt);
+    state.speedActive = Math.max(0, state.speedActive - dt);
+    state.damageCooldown = Math.max(0, state.damageCooldown - dt);
+    state.jumpTimer = Math.max(0, state.jumpTimer - dt);
+    state.timeLeft = Math.max(0, state.timeLeft - dt);
+    if (state.timeLeft <= 0 && state.screen === "playing") gameOver("TIME EXPIRED");
+
+    updateMovingBlocks(dt);
+    updateHazardWaves(dt);
+    updateLevel2Challenge(dt);
+    updateClosedAreas(dt);
+    if (state.screen !== "playing" || state.paused) return;
+
+    const left = keys.has("ArrowLeft") || keys.has("KeyA");
+    const right = keys.has("ArrowRight") || keys.has("KeyD");
+    const up = keys.has("ArrowUp") || keys.has("KeyW");
+    const down = keys.has("ArrowDown") || keys.has("KeyS");
+    const dx = (right ? 1 : 0) - (left ? 1 : 0);
+    const dy = (down ? 1 : 0) - (up ? 1 : 0);
+    const length = Math.hypot(dx, dy) || 1;
+    const activeSpeed = player.speed * (state.speedActive > 0 ? 1.45 : 1);
+    const targetVx = (dx / length) * activeSpeed;
+    const targetVy = (dy / length) * activeSpeed;
+    const response = 1 - Math.pow(player.friction, dt * 60);
+    player.vx += (targetVx - player.vx) * response;
+    player.vy += (targetVy - player.vy) * response;
+    if (dx === 0 && dy === 0) {
+      player.vx *= Math.pow(player.friction, dt * 60);
+      player.vy *= Math.pow(player.friction, dt * 60);
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+    player.x = Math.max(player.radius, Math.min(WIDTH - player.radius, player.x));
+    player.y = Math.max(player.radius, Math.min(HEIGHT - player.radius, player.y));
+
+    const currentZone = zones.find((zone) =>
+      Math.hypot(player.x - zone.x, player.y - zone.y) < 72
+    );
+    if (currentZone) enterZone(currentZone);
+    else if (state.zone) {
+      state.zone = null;
+      player.ability = null;
+    }
+
+    updateLevel1Challenge(dt);
   }
 
   function drawBackground() {
@@ -448,191 +535,6 @@
       ctx.lineTo(x, HEIGHT);
       ctx.stroke();
     }
-
-    function drawZones() {
-      zones.forEach((zone) => {
-        const active = state.zone === zone.ability;
-        ctx.save();
-        ctx.translate(zone.x, zone.y);
-        ctx.strokeStyle = zone.color;
-        ctx.fillStyle = `${zone.color}18`;
-        ctx.lineWidth = active ? 4 : 2;
-        ctx.shadowColor = zone.color;
-        ctx.shadowBlur = active ? 26 : 10;
-        ctx.beginPath();
-        ctx.arc(0, 0, active ? 64 : 58, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = zone.color;
-        ctx.font = "900 25px system-ui";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(zone.icon, 0, -7);
-        ctx.font = "800 11px system-ui";
-        ctx.fillText(zone.name.toUpperCase(), 0, 24);
-        ctx.restore();
-      });
-    }
-
-    function drawChallenge() {
-      if (state.challengeStage === "speedTarget") {
-        const target = state.challengeTarget;
-        ctx.save();
-        ctx.translate(target.x, target.y);
-        ctx.strokeStyle = "#598cff";
-        ctx.lineWidth = 3;
-        ctx.shadowColor = "#598cff";
-        ctx.shadowBlur = 18;
-        ctx.beginPath();
-        ctx.arc(0, 0, target.radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = "#598cff";
-        ctx.beginPath();
-        ctx.arc(0, 0, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      function drawMovingBlocks() {
-        if (state.level !== 2) return;
-        movingBlocks.forEach((block) => {
-          const x = block.axis === "x" ? block.position : block.x;
-          const y = block.axis === "y" ? block.position : block.y;
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.fillStyle = "#ff4f64";
-          ctx.shadowColor = "#ff4f64";
-          ctx.shadowBlur = 16;
-          ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
-          ctx.restore();
-        });
-      }
-
-      function drawToughBlocks() {
-        if (state.level !== 2 || state.level2Stage !== "energy") return;
-        toughBlocks.forEach((block) => {
-          if (!block.alive) return;
-          ctx.save();
-          ctx.translate(block.x, block.y);
-          ctx.fillStyle = block.health === 2 ? "#ffb648" : "#ff4f64";
-          ctx.shadowColor = ctx.fillStyle;
-          ctx.shadowBlur = 14;
-          ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
-          ctx.fillStyle = "#07111f";
-          ctx.font = "900 17px system-ui";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(String(block.health), 0, 0);
-          ctx.restore();
-        });
-      }
-
-      function drawHazardWave() {
-        if (state.level !== 2 || state.waveMode === "waiting" || state.waveIndex >= 3) return;
-        const warning = state.waveMode === "warning";
-        ctx.save();
-        ctx.strokeStyle = warning ? "#ffb648" : "#ff4f64";
-        ctx.fillStyle = warning ? "#ffb64818" : "#ff4f6428";
-        ctx.lineWidth = warning ? 3 : 5;
-        ctx.shadowColor = ctx.strokeStyle;
-        ctx.shadowBlur = warning ? 16 : 26;
-        ctx.setLineDash(warning ? [14, 12] : []);
-        if (state.waveIndex === 0) {
-          ctx.fillRect(0, 148, WIDTH, 84);
-          ctx.strokeRect(0, 148, WIDTH, 84);
-        } else if (state.waveIndex === 1) {
-          ctx.fillRect(438, 0, 84, HEIGHT);
-          ctx.strokeRect(438, 0, 84, HEIGHT);
-        } else {
-          ctx.fillRect(0, 408, WIDTH, 84);
-          ctx.strokeRect(0, 408, WIDTH, 84);
-          ctx.fillRect(258, 0, 84, HEIGHT);
-          ctx.strokeRect(258, 0, 84, HEIGHT);
-        }
-        ctx.restore();
-      }
-
-      function getProgress() {
-        const progress = {
-          visit: 0,
-          speedTarget: 15,
-          shieldStrip: 30,
-          complete: 45,
-          jump: 60,
-          destroy: 75,
-          final: 90
-        };
-        return progress[state.challengeStage] || 100;
-      }
-
-      function drawHUD() {
-        const panel = (x, label, value, color, width = 112) => {
-          ctx.save();
-          ctx.fillStyle = "#071421cc";
-          ctx.fillRect(x, 18, width, 48);
-          ctx.strokeStyle = "#284866";
-          ctx.strokeRect(x, 18, width, 48);
-          ctx.fillStyle = "#94abc4";
-          ctx.font = "700 10px system-ui";
-          ctx.fillText(label, x + 12, 34);
-          ctx.fillStyle = color;
-          ctx.font = "900 18px system-ui";
-          ctx.fillText(value, x + 12, 56);
-          ctx.restore();
-        };
-
-        panel(18, "LEVEL", `0${state.level}`, "#eef7ff", 92);
-        panel(118, "SCORE", String(state.score).padStart(5, "0"), "#40ddff", 118);
-        panel(244, "TIME", `${Math.ceil(state.timeLeft)} SEC`, "#ffb648", 112);
-        panel(364, "HEALTH", `${Math.ceil(state.health)}%`, "#ff4f64", 112);
-        panel(484, "ENERGY", `${Math.ceil(state.energy)}%`, "#ffb648", 112);
-        panel(604, "SHIELD", `${Math.ceil(state.shieldCharge)}%`, "#40ddff", 112);
-        panel(724, "ZONE", (state.zone || "NONE").toUpperCase(), "#42ef98", 112);
-
-        ctx.save();
-        ctx.fillStyle = "#071421cc";
-        ctx.fillRect(18, HEIGHT - 52, WIDTH - 36, 34);
-        ctx.fillStyle = "#17314b";
-        ctx.fillRect(112, HEIGHT - 40, WIDTH - 148, 10);
-        ctx.fillStyle = "#42ef98";
-        ctx.fillRect(112, HEIGHT - 40, (WIDTH - 148) * getProgress() / 100, 10);
-        ctx.fillStyle = "#94abc4";
-        ctx.font = "800 11px system-ui";
-        ctx.fillText("PROGRESS", 30, HEIGHT - 31);
-        ctx.restore();
-      }
-
-      if (state.challengeStage === "shieldStrip") {
-        ctx.save();
-        ctx.fillStyle = "#ff4f6428";
-        ctx.strokeStyle = "#ff4f64";
-        ctx.lineWidth = 2;
-        ctx.fillRect(180, 285, 600, 70);
-        ctx.strokeRect(180, 285, 600, 70);
-        ctx.fillStyle = "#ff4f64";
-        ctx.font = "900 12px system-ui";
-        ctx.textAlign = "center";
-        ctx.fillText("HAZARD STRIP · SHIELD REQUIRED", WIDTH / 2, 326);
-        ctx.restore();
-      }
-
-      if (state.challengeStage === "destroy") {
-        blocks.forEach((block) => {
-          if (!block.alive) return;
-          ctx.save();
-          ctx.translate(block.x, block.y);
-          ctx.fillStyle = "#ffb648";
-          ctx.shadowColor = "#ffb648";
-          ctx.shadowBlur = 14;
-          ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
-          ctx.shadowBlur = 0;
-          ctx.strokeStyle = "#fff4d6";
-          ctx.strokeRect(-block.size / 2, -block.size / 2, block.size, block.size);
-          ctx.restore();
-        });
-      }
-    }
     for (let y = 0; y <= HEIGHT; y += 40) {
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -641,9 +543,161 @@
     }
   }
 
+  function drawZones() {
+    zones.forEach((zone) => {
+      const active = state.zone === zone.ability;
+      ctx.save();
+      ctx.translate(zone.x, zone.y);
+      ctx.strokeStyle = zone.color;
+      ctx.fillStyle = `${zone.color}18`;
+      ctx.lineWidth = active ? 4 : 2;
+      ctx.shadowColor = zone.color;
+      ctx.shadowBlur = active ? 26 : 10;
+      ctx.beginPath();
+      ctx.arc(0, 0, active ? 64 : 58, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = zone.color;
+      ctx.font = "900 25px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(zone.icon, 0, -7);
+      ctx.font = "800 11px system-ui";
+      ctx.fillText(zone.name.toUpperCase(), 0, 24);
+      ctx.restore();
+    });
+  }
+
+  function drawLevel1Challenge() {
+    if (state.level !== 1) return;
+    if (state.level1Stage === "speedTarget") {
+      const target = state.challengeTarget;
+      ctx.save();
+      ctx.translate(target.x, target.y);
+      ctx.strokeStyle = "#598cff";
+      ctx.lineWidth = 3;
+      ctx.shadowColor = "#598cff";
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.arc(0, 0, target.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#598cff";
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (state.level1Stage === "shieldStrip") {
+      ctx.save();
+      ctx.fillStyle = "#ff4f6428";
+      ctx.strokeStyle = "#ff4f64";
+      ctx.lineWidth = 2;
+      ctx.fillRect(180, 285, 600, 70);
+      ctx.strokeRect(180, 285, 600, 70);
+      ctx.fillStyle = "#ff4f64";
+      ctx.font = "900 12px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("HAZARD STRIP · SHIELD REQUIRED", WIDTH / 2, 326);
+      ctx.restore();
+    }
+
+    if (state.level1Stage === "destroy") {
+      blocks.forEach((block) => {
+        if (!block.alive) return;
+        ctx.save();
+        ctx.translate(block.x, block.y);
+        ctx.fillStyle = "#ffb648";
+        ctx.shadowColor = "#ffb648";
+        ctx.shadowBlur = 14;
+        ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "#fff4d6";
+        ctx.strokeRect(-block.size / 2, -block.size / 2, block.size, block.size);
+        ctx.restore();
+      });
+    }
+  }
+
+  function drawMovingBlocks() {
+    if (state.level !== 2) return;
+    movingBlocks.forEach((block) => {
+      const x = block.axis === "x" ? block.position : block.x;
+      const y = block.axis === "y" ? block.position : block.y;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = "#ff4f64";
+      ctx.shadowColor = "#ff4f64";
+      ctx.shadowBlur = 16;
+      ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
+      ctx.restore();
+    });
+  }
+
+  function drawToughBlocks() {
+    if (state.level !== 2 || state.level2Stage !== "energy") return;
+    toughBlocks.forEach((block) => {
+      if (!block.alive) return;
+      ctx.save();
+      ctx.translate(block.x, block.y);
+      ctx.fillStyle = block.health === 2 ? "#ffb648" : "#ff4f64";
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.shadowBlur = 14;
+      ctx.fillRect(-block.size / 2, -block.size / 2, block.size, block.size);
+      ctx.fillStyle = "#07111f";
+      ctx.font = "900 17px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(block.health), 0, 0);
+      ctx.restore();
+    });
+  }
+
+  function drawHazardWave() {
+    if (state.level !== 2 || state.waveMode === "waiting" || state.waveIndex >= 3) return;
+    const warning = state.waveMode === "warning";
+    ctx.save();
+    ctx.strokeStyle = warning ? "#ffb648" : "#ff4f64";
+    ctx.fillStyle = warning ? "#ffb64818" : "#ff4f6428";
+    ctx.lineWidth = warning ? 3 : 5;
+    ctx.shadowColor = ctx.strokeStyle;
+    ctx.shadowBlur = warning ? 16 : 26;
+    ctx.setLineDash(warning ? [14, 12] : []);
+    if (state.waveIndex === 0) {
+      ctx.fillRect(0, 148, WIDTH, 84);
+      ctx.strokeRect(0, 148, WIDTH, 84);
+    } else if (state.waveIndex === 1) {
+      ctx.fillRect(438, 0, 84, HEIGHT);
+      ctx.strokeRect(438, 0, 84, HEIGHT);
+    } else {
+      ctx.fillRect(0, 408, WIDTH, 84);
+      ctx.strokeRect(0, 408, WIDTH, 84);
+      ctx.fillRect(258, 0, 84, HEIGHT);
+      ctx.strokeRect(258, 0, 84, HEIGHT);
+    }
+    ctx.restore();
+  }
+
+  function drawClosedAreas() {
+    if (state.level !== 2 || state.level2Stage !== "final" || !state.closedActive) return;
+    ctx.save();
+    ctx.fillStyle = "#ff4f6430";
+    ctx.strokeStyle = "#ff4f64";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 8]);
+    closedAreas.forEach((area) => {
+      ctx.fillRect(area.x, area.y, area.w, area.h);
+      ctx.strokeRect(area.x, area.y, area.w, area.h);
+    });
+    ctx.restore();
+  }
+
   function drawPlayer() {
     ctx.save();
-    const jumpOffset = state.jumpTimer > 0 ? Math.sin((0.65 - state.jumpTimer) / 0.65 * Math.PI) * 22 : 0;
+    const jumpOffset = state.jumpTimer > 0
+      ? Math.sin((0.65 - state.jumpTimer) / 0.65 * Math.PI) * 22
+      : 0;
     ctx.translate(player.x, player.y - jumpOffset);
     if (state.shieldActive > 0) {
       ctx.strokeStyle = "#40ddff";
@@ -668,14 +722,72 @@
     ctx.restore();
   }
 
+  function getProgress() {
+    if (state.level === 1) {
+      const progress = {
+        visit: 0,
+        speedTarget: 15,
+        shieldStrip: 30,
+        jump: 60,
+        destroy: 75,
+        final: 90
+      };
+      return progress[state.level1Stage] || 100;
+    }
+    const progress = {
+      dodge: 20,
+      energy: 55,
+      final: 90
+    };
+    return progress[state.level2Stage] || 100;
+  }
+
+  function drawHUD() {
+    const panel = (x, label, value, color, width = 112) => {
+      ctx.save();
+      ctx.fillStyle = "#071421cc";
+      ctx.fillRect(x, 18, width, 48);
+      ctx.strokeStyle = "#284866";
+      ctx.strokeRect(x, 18, width, 48);
+      ctx.fillStyle = "#94abc4";
+      ctx.font = "700 10px system-ui";
+      ctx.fillText(label, x + 12, 34);
+      ctx.fillStyle = color;
+      ctx.font = "900 18px system-ui";
+      ctx.fillText(value, x + 12, 56);
+      ctx.restore();
+    };
+
+    panel(18, "LEVEL", `0${state.level}`, "#eef7ff", 92);
+    panel(118, "SCORE", String(state.score).padStart(5, "0"), "#40ddff", 118);
+    panel(244, "TIME", `${Math.ceil(state.timeLeft)} SEC`, "#ffb648", 112);
+    panel(364, "HEALTH", `${Math.ceil(state.health)}%`, "#ff4f64", 112);
+    panel(484, "ENERGY", `${Math.ceil(state.energy)}%`, "#ffb648", 112);
+    panel(604, "SHIELD", `${Math.ceil(state.shieldCharge)}%`, "#40ddff", 112);
+    panel(724, "ZONE", (state.zone || "NONE").toUpperCase(), "#42ef98", 112);
+
+    ctx.save();
+    ctx.fillStyle = "#071421cc";
+    ctx.fillRect(18, HEIGHT - 52, WIDTH - 36, 34);
+    ctx.fillStyle = "#17314b";
+    ctx.fillRect(112, HEIGHT - 40, WIDTH - 148, 10);
+    ctx.fillStyle = "#42ef98";
+    ctx.fillRect(112, HEIGHT - 40, (WIDTH - 148) * getProgress() / 100, 10);
+    ctx.fillStyle = "#94abc4";
+    ctx.font = "800 11px system-ui";
+    ctx.fillText("PROGRESS", 30, HEIGHT - 31);
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     drawBackground();
     drawZones();
-    drawChallenge();
+    drawLevel1Challenge();
     drawMovingBlocks();
     drawToughBlocks();
     drawHazardWave();
+    drawClosedAreas();
     drawPlayer();
     drawHUD();
   }
@@ -706,11 +818,9 @@
   window.addEventListener("blur", () => keys.clear());
 
   startButton.addEventListener("click", () => {
-    if (state.paused) {
-      togglePause();
-    } else {
-      startGame();
-    }
+    if (state.paused) togglePause();
+    else if (state.screen === "complete") startLevel(state.nextLevel);
+    else startLevel(state.level);
   });
   pauseButton.addEventListener("click", togglePause);
   restartButton.addEventListener("click", restart);
@@ -733,6 +843,12 @@
     button.addEventListener("pointerup", () => setKey(code, false));
     button.addEventListener("pointercancel", () => setKey(code, false));
   });
+
+  try {
+    state.unlockedLevel = Math.max(1, Number(localStorage.getItem("arenaZonesUnlocked")) || 1);
+  } catch (error) {
+    console.warn("Unlock storage unavailable", error);
+  }
 
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
