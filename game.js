@@ -88,7 +88,9 @@
     zoneSwapPreview: false,
     zoneSwapIndex: 0,
     zonePreviewPositions: [],
-    rotatingPhase: 0
+    rotatingPhase: 0,
+    fallingTimer: 3,
+    fallingIndex: 0
   };
 
   const player = {
@@ -137,6 +139,13 @@
     { x: 180, y: 470, size: 34, health: 2, alive: true, section: 0 },
     { x: 480, y: 120, size: 34, health: 2, alive: true, section: 1 },
     { x: 790, y: 480, size: 34, health: 2, alive: true, section: 2 }
+  ];
+
+  const fallingObjects = [
+    { x: 180, y: 250, fallTime: 0, active: false },
+    { x: 760, y: 250, fallTime: 0, active: false },
+    { x: 280, y: 480, fallTime: 0, active: false },
+    { x: 680, y: 500, fallTime: 0, active: false }
   ];
 
   function resizeCanvas() {
@@ -214,6 +223,12 @@
     state.zoneSwapIndex = 0;
     state.zonePreviewPositions = [];
     state.rotatingPhase = 0;
+    state.fallingTimer = 3;
+    state.fallingIndex = 0;
+    fallingObjects.forEach((object) => {
+      object.active = false;
+      object.fallTime = 0;
+    });
     zones[0].x = 92;
     zones[0].y = 92;
     zones[1].x = WIDTH - 92;
@@ -577,6 +592,27 @@
             const y = HEIGHT / 2 + Math.sin(angle) * radius;
             if (Math.hypot(player.x - x, player.y - y) < player.radius + 28) takeDamage(12);
           }
+
+          function updateFallingObjects(dt) {
+            if (state.level !== 4) return;
+            state.fallingTimer -= dt;
+            if (state.fallingTimer <= 0) {
+              const object = fallingObjects[state.fallingIndex % fallingObjects.length];
+              object.active = true;
+              object.fallTime = 0;
+              state.fallingIndex += 1;
+              state.fallingTimer = 4;
+              showToast("OBJECT INCOMING · WATCH THE SHADOW");
+            }
+            fallingObjects.forEach((object) => {
+              if (!object.active) return;
+              object.fallTime += dt;
+              if (object.fallTime >= 1.5) {
+                if (Math.hypot(player.x - object.x, player.y - object.y) < 48) takeDamage(18);
+                object.active = false;
+              }
+            });
+          }
         }
         if (state.zoneSwapTimer <= 0) {
           state.zoneSwapIndex += 1;
@@ -672,6 +708,7 @@
     updateShieldOverheat(dt);
     updateZoneSwaps(dt);
     updateRotatingHazards(dt);
+    updateFallingObjects(dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -920,6 +957,25 @@
       ctx.arc(x, y, 28, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    function drawFallingObjects() {
+      if (state.level !== 4) return;
+      fallingObjects.forEach((object) => {
+        if (!object.active) return;
+        const progress = Math.min(1, object.fallTime / 1.5);
+        ctx.save();
+        ctx.fillStyle = "#00000055";
+        ctx.beginPath();
+        ctx.ellipse(object.x, object.y, 34 * (1 - progress * 0.4), 16 * (1 - progress * 0.4), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.translate(object.x, object.y - (1 - progress) * 220);
+        ctx.fillStyle = "#ffb648";
+        ctx.shadowColor = "#ffb648";
+        ctx.shadowBlur = 18;
+        ctx.fillRect(-20, -20, 40, 40);
+        ctx.restore();
+      });
+    }
     ctx.restore();
   }
 
@@ -1095,6 +1151,7 @@
     drawPowerNodes();
     drawZonePreview();
     drawRotatingHazards();
+    drawFallingObjects();
     drawPlayer();
     drawHUD();
   }
