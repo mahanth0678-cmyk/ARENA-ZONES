@@ -90,7 +90,9 @@
     zonePreviewPositions: [],
     rotatingPhase: 0,
     fallingTimer: 3,
-    fallingIndex: 0
+    fallingIndex: 0,
+    lockedZone: null,
+    lockoutTimer: 7
   };
 
   const player = {
@@ -225,6 +227,8 @@
     state.rotatingPhase = 0;
     state.fallingTimer = 3;
     state.fallingIndex = 0;
+    state.lockedZone = null;
+    state.lockoutTimer = 7;
     fallingObjects.forEach((object) => {
       object.active = false;
       object.fallTime = 0;
@@ -289,6 +293,10 @@
 
   function enterZone(zone) {
     if (!zone || state.zone === zone.ability) return;
+    if (state.lockedZone === zone.ability) {
+      showToast(`${zone.name.toUpperCase()} ZONE LOCKED`);
+      return;
+    }
     state.zone = zone.ability;
     player.ability = zone.ability;
     state.visitedZones.add(zone.ability);
@@ -604,6 +612,20 @@
               state.fallingTimer = 4;
               showToast("OBJECT INCOMING · WATCH THE SHADOW");
             }
+
+            function updateZoneLockouts(dt) {
+              if (state.level !== 4) return;
+              state.lockoutTimer -= dt;
+              if (state.lockoutTimer <= 0) {
+                const fallingActive = fallingObjects.some((object) => object.active);
+                const neededAbility = fallingActive ? "jump" : "shield";
+                const candidates = zones.filter((zone) => zone.ability !== neededAbility);
+                const selected = candidates[Math.floor(state.elapsed / 5) % candidates.length];
+                state.lockedZone = selected.ability;
+                state.lockoutTimer = 7;
+                showToast(`${selected.name.toUpperCase()} ZONE TEMPORARILY LOCKED`);
+              }
+            }
             fallingObjects.forEach((object) => {
               if (!object.active) return;
               object.fallTime += dt;
@@ -709,6 +731,7 @@
     updateZoneSwaps(dt);
     updateRotatingHazards(dt);
     updateFallingObjects(dt);
+    updateZoneLockouts(dt);
     if (state.screen !== "playing" || state.paused) return;
 
     const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -791,6 +814,16 @@
       ctx.fillText(zone.icon, 0, -7);
       ctx.font = "800 11px system-ui";
       ctx.fillText(zone.name.toUpperCase(), 0, 24);
+      if (state.lockedZone === zone.ability) {
+        ctx.strokeStyle = "#ff4f64";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(-24, -24);
+        ctx.lineTo(24, 24);
+        ctx.moveTo(24, -24);
+        ctx.lineTo(-24, 24);
+        ctx.stroke();
+      }
       ctx.restore();
     });
   }
