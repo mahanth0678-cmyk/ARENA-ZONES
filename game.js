@@ -80,7 +80,8 @@
     laserWarningTimer: 2,
     laserWarning: true,
     laserActive: false,
-    laserPhase: 0
+    laserPhase: 0,
+    nodesDestroyed: 0
   };
 
   const player = {
@@ -120,9 +121,15 @@
   ];
 
   const lasers = [
-    { x: 240, y: 170, orientation: "vertical", length: 300, phase: 0 },
-    { x: 480, y: 420, orientation: "horizontal", length: 330, phase: Math.PI / 2 },
-    { x: 720, y: 180, orientation: "vertical", length: 280, phase: Math.PI }
+    { x: 240, y: 170, orientation: "vertical", length: 300, phase: 0, section: 0, disabled: false },
+    { x: 480, y: 420, orientation: "horizontal", length: 330, phase: Math.PI / 2, section: 1, disabled: false },
+    { x: 720, y: 180, orientation: "vertical", length: 280, phase: Math.PI, section: 2, disabled: false }
+  ];
+
+  const powerNodes = [
+    { x: 180, y: 470, size: 34, health: 2, alive: true, section: 0 },
+    { x: 480, y: 120, size: 34, health: 2, alive: true, section: 1 },
+    { x: 790, y: 480, size: 34, health: 2, alive: true, section: 2 }
   ];
 
   function resizeCanvas() {
@@ -192,6 +199,12 @@
     state.laserWarning = true;
     state.laserActive = false;
     state.laserPhase = 0;
+    state.nodesDestroyed = 0;
+    lasers.forEach((laser) => { laser.disabled = false; });
+    powerNodes.forEach((node) => {
+      node.alive = true;
+      node.health = 2;
+    });
     blocks.forEach((block) => { block.alive = true; });
     toughBlocks.forEach((block) => {
       block.alive = true;
@@ -298,6 +311,25 @@
       }
     } else if (player.ability === "energy") {
       if (!useEnergy(25)) return;
+      if (state.level === 3) {
+        const node = powerNodes.find((item) =>
+          item.alive && Math.hypot(player.x - item.x, player.y - item.y) < 88
+        );
+        if (!node) {
+          showToast("MOVE CLOSE TO A POWER NODE");
+          return;
+        }
+        node.health -= 1;
+        if (node.health <= 0) {
+          node.alive = false;
+          state.nodesDestroyed += 1;
+          lasers[node.section].disabled = true;
+          showToast(`POWER NODE OFFLINE · ${state.nodesDestroyed}/3`);
+        } else {
+          showToast("POWER NODE DAMAGED · HIT AGAIN");
+        }
+        return;
+      }
       const target = state.level === 2 && state.level2Stage === "energy"
         ? toughBlocks.find((block) =>
           block.alive && Math.hypot(player.x - block.x, player.y - block.y) < 88
@@ -516,6 +548,7 @@
         }
         if (state.laserActive && state.zone !== "shield" && state.shieldActive <= 0) {
           lasers.forEach((laser) => {
+            if (laser.disabled) return;
             const sweep = Math.sin(state.laserPhase * 1.7 + laser.phase) * 90;
             const nearBeam = laser.orientation === "vertical"
               ? Math.abs(player.x - (laser.x + sweep)) < 18 &&
@@ -768,6 +801,7 @@
   function drawLaserGrid() {
     if (state.level !== 3) return;
     lasers.forEach((laser) => {
+      if (laser.disabled) return;
       ctx.save();
       ctx.translate(laser.x, laser.y);
       ctx.fillStyle = "#40ddff";
@@ -786,6 +820,25 @@
       } else {
         ctx.moveTo(-laser.length / 2, 0);
         ctx.lineTo(laser.length / 2, 0);
+      }
+
+      function drawPowerNodes() {
+        if (state.level !== 3) return;
+        powerNodes.forEach((node) => {
+          if (!node.alive) return;
+          ctx.save();
+          ctx.translate(node.x, node.y);
+          ctx.fillStyle = "#ffb648";
+          ctx.shadowColor = "#ffb648";
+          ctx.shadowBlur = 16;
+          ctx.fillRect(-node.size / 2, -node.size / 2, node.size, node.size);
+          ctx.fillStyle = "#07111f";
+          ctx.font = "900 17px system-ui";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(node.health), 0, 0);
+          ctx.restore();
+        });
       }
       ctx.stroke();
       if (state.laserActive) {
@@ -906,6 +959,7 @@
     drawHazardWave();
     drawClosedAreas();
     drawLaserGrid();
+    drawPowerNodes();
     drawPlayer();
     drawHUD();
   }
